@@ -37,6 +37,42 @@ func TestTsConfig_ResolveFromPaths(t *testing.T) {
 			Import: "@Environment",
 			Result: []string{"/foo/bar/baz/src/environments/environments.ts"},
 		},
+		{
+			Name: "without baseUrl (TS 6/7)",
+			TsConfig: TsConfig{
+				path: "/foo",
+				CompilerOptions: CompilerOptions{
+					Paths: map[string][]string{"@/*": {"./src/*"}},
+				},
+			},
+			Import: "@/utils/math",
+			Result: []string{"/foo/src/utils/math"},
+		},
+		{
+			Name: "most specific wildcard pattern wins first",
+			TsConfig: TsConfig{
+				path: "/foo",
+				CompilerOptions: CompilerOptions{
+					Paths: map[string][]string{
+						"@/*":         {"./src/*"},
+						"@/special/*": {"./special/*"},
+					},
+				},
+			},
+			Import: "@/special/item",
+			Result: []string{"/foo/special/item", "/foo/src/special/item"},
+		},
+		{
+			Name: "non-wildcard alias does not match sibling prefix",
+			TsConfig: TsConfig{
+				path: "/foo",
+				CompilerOptions: CompilerOptions{
+					Paths: map[string][]string{"@utils": {"./src/utils"}},
+				},
+			},
+			Import: "@utils2/sum",
+			Result: nil,
+		},
 	}
 
 	for _, tt := range tests {

@@ -7,6 +7,6 @@ src/GCodeViewer/GCodeModel.tsx
 ├▷│src/GCodeViewer/gcode/GCode.ts       
 │ ││                                    
 │ │├▷src/GCodeViewer/gcode/parser.ts    
+├───▷│src/GCodeViewer/gcode/reader/base.
 │ ││ │                                  
-└─────▷src/GCodeViewer/gcode/types.ts   
-                                        
+└──────▷src/GCodeViewer/gcode/types.ts  

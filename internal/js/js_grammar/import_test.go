@@ -61,6 +61,38 @@ func TestImport(t *testing.T) {
 			ExpectedStatic: []string{"file"},
 		},
 		{
+			Name:           "import defer * as ns from './mod'",
+			ExpectedStatic: []string{"./mod"},
+		},
+		{
+			Name:           "import source mod from './mod'",
+			ExpectedStatic: []string{"./mod"},
+		},
+		{
+			Name:           "import data from './data.json' with { type: 'json' }",
+			ExpectedStatic: []string{"./data.json"},
+		},
+		{
+			Name:           "import {} from './side-effect'",
+			ExpectedStatic: []string{"./side-effect"},
+		},
+		{
+			Name:           `import { "my-name" as foo } from './mod'`,
+			ExpectedStatic: []string{"./mod"},
+		},
+		{
+			Name:            `import('./data.json', { with: { type: 'json' } })`,
+			ExpectedDynamic: []string{"./data.json"},
+		},
+		{
+			Name:            `import('./prefix/' + name)`,
+			ExpectedDynamic: nil,
+		},
+		{
+			Name:           "const x = <p>Don't panic</p>\nimport { foo } from './after-jsx'",
+			ExpectedStatic: []string{"./after-jsx"},
+		},
+		{
 			Name:           "import Default, { One, Other } from 'file'",
 			ExpectedStatic: []string{"file"},
 		},

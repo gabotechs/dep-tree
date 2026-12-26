@@ -3,7 +3,7 @@ src/index.ts
 ├▷src/StlViewer/StlViewer.tsx           
 │ │                                     
 │ ├▷src/StlViewer/ErrorBoundary.tsx     
-│ └▷src/StlViewer/SceneSetup.tsx        
+├──▷src/StlViewer/SceneSetup.tsx        
 │   │                                   
 ├────▷src/StlViewer/SceneElements/Camera
 │   ├▷src/StlViewer/SceneElements/Floor.

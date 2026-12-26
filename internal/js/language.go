@@ -9,7 +9,7 @@ import (
 )
 
 var Extensions = []string{
-	"js", "ts", "tsx", "jsx", "d.ts", "mjs", "cjs",
+	"js", "ts", "tsx", "jsx", "mts", "cts", "mjs", "cjs", "d.ts", "d.mts", "d.cts",
 }
 
 type Language struct {
