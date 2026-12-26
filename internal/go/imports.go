@@ -49,7 +49,8 @@ func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResul
 			continue
 		}
 
-		pkgLookup := []*Package{content.Package}
+		pkgLookup := make([]*Package, 0, 1+len(importedPackages["."]))
+		pkgLookup = append(pkgLookup, content.Package)
 		// Dot imports make a package's symbols available as if they were
 		// local imports.
 		pkgLookup = append(pkgLookup, importedPackages["."]...)

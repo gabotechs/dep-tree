@@ -76,7 +76,7 @@ func TestParser_parseExports_IsCached(t *testing.T) {
 
 func makeStringOm(args ...string) *orderedmap.OrderedMap[string, string] {
 	om := orderedmap.NewOrderedMap[string, string]()
-	for i := 0; i < len(args); i += 2 {
+	for i := 0; i+1 < len(args); i += 2 {
 		om.Set(args[i], args[i+1])
 	}
 	return om
