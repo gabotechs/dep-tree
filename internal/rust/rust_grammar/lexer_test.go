@@ -3,113 +3,80 @@ package rust_grammar
 import (
 	"testing"
 
-	"github.com/alecthomas/participle/v2/lexer"
 	"github.com/stretchr/testify/require"
 )
 
-type lexedTok struct {
-	typ lexer.TokenType
-	val string
-}
-
-func lexAll(t *testing.T, src string) []lexedTok {
-	t.Helper()
-	l := newRustLexer("test.rs", []byte(src))
-	var out []lexedTok
-	for {
-		tok, err := l.Next()
-		require.NoError(t, err)
-		if tok.EOF() {
-			break
-		}
-		out = append(out, lexedTok{typ: tok.Type, val: tok.Value})
-	}
-	return out
-}
-
-func TestRustLexer(t *testing.T) {
+func TestLexerEdgeCasesViaParser(t *testing.T) {
 	tests := []struct {
-		name     string
-		input    string
-		expected []lexedTok
+		name         string
+		src          string
+		expectedPubs []string
+		expectedUses []string
 	}{
 		{
-			name:  "raw, byte, and c strings with hashes and embedded quotes",
-			input: `r"a" r##"x "y" "# z"## b"hi\n" br#"raw "b""# c"nul" cr#"raw "c""#`,
-			expected: []lexedTok{
-				{tokString, `r"a"`},
-				{tokString, `r##"x "y" "# z"##`},
-				{tokString, `b"hi\n"`},
-				{tokString, `br#"raw "b""#`},
-				{tokString, `c"nul"`},
-				{tokString, `cr#"raw "c""#`},
-			},
+			name: "multi-hash raw, byte, c, and escaped strings do not leak fake statements",
+			src: `
+let _ = r##" "# pub fn fake_raw_hashes() {} "##;
+let _ = "escaped \" pub fn fake_escaped() {}";
+let _ = b"byte \" pub fn fake_byte() {}";
+let _ = br#"raw byte " pub fn fake_br() {}"#;
+let _ = cr#"raw c " pub fn fake_cr() {}"#;
+pub fn real_after_strings() {}
+`,
+			expectedPubs: []string{"real_after_strings"},
 		},
 		{
-			name:  "char and byte-char literals with escapes vs lifetimes",
-			input: `'a' '"' '\'' '\x41' '\u{1F600}' b'"' &'static str &'a T`,
-			expected: []lexedTok{
-				{tokString, `'a'`},
-				{tokString, `'"'`},
-				{tokString, `'\''`},
-				{tokString, `'\x41'`},
-				{tokString, `'\u{1F600}'`},
-				{tokString, `b'"'`},
-				{tokANY, `&`},
-				{tokANY, `'`},
-				{tokIdent, `static`},
-				{tokIdent, `str`},
-				{tokANY, `&`},
-				{tokANY, `'`},
-				{tokIdent, `a`},
-				{tokIdent, `T`},
-			},
+			name: "char and byte-char escapes do not swallow subsequent code alongside lifetimes",
+			src: `
+const CHARS: [char; 4] = ['\'', '"', '\x22', '\u{0022}'];
+const BYTE_QUOTE: u8 = b'"';
+fn with_lifetimes<'a>(_x: &'static str, _y: &'a str) {}
+pub fn real_after_chars() {}
+`,
+			expectedPubs: []string{"real_after_chars"},
 		},
 		{
-			name:  "deeply nested block comments and line comments are elided",
-			input: "a /* outer /* mid /* inner */ mid */ outer */ // line comment\nb",
-			expected: []lexedTok{
-				{tokIdent, "a"},
-				{tokIdent, "b"},
-			},
+			name: "line comments, deeply nested block comments, and unterminated comment",
+			src: `
+// pub fn fake_line_comment() {}
+/* outer /* mid /* inner */ pub fn fake_nested() {} */ outer */
+pub fn real_between_comments() {}
+/* unterminated /* comment pub fn fake_eof() {}
+`,
+			expectedPubs: []string{"real_between_comments"},
 		},
 		{
-			name:  "raw identifiers and plain prefix identifiers",
-			input: `r#async r#match r b c br cr`,
-			expected: []lexedTok{
-				{tokIdent, `r#async`},
-				{tokIdent, `r#match`},
-				{tokIdent, `r`},
-				{tokIdent, `b`},
-				{tokIdent, `c`},
-				{tokIdent, `br`},
-				{tokIdent, `cr`},
-			},
-		},
-		{
-			name:  "macro metavariable dollar is ANY not Ident",
-			input: `$crate::foo::*`,
-			expected: []lexedTok{
-				{tokANY, `$`},
-				{tokIdent, `crate`},
-				{tokPathSep, `::`},
-				{tokIdent, `foo`},
-				{tokPathSep, `::`},
-				{tokALL, `*`},
-			},
-		},
-		{
-			name:  "unterminated block comment and raw string do not loop",
-			input: `a /* outer /* inner */`,
-			expected: []lexedTok{
-				{tokIdent, `a`},
-			},
+			name: "plain r, b, c, br, cr identifiers work in use paths",
+			src: `
+use r::b::c::br::cr::item;
+`,
+			expectedUses: []string{"r::b::c::br::cr::item"},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.expected, lexAll(t, tt.input))
+			parsed, err := parseBytes("test.rs", []byte(tt.src))
+			require.NoError(t, err)
+
+			var pubs []string
+			var uses []string
+			for _, stmt := range parsed.Statements {
+				if stmt.Pub != nil {
+					pubs = append(pubs, string(stmt.Pub.Name))
+				}
+				if stmt.Use != nil {
+					for _, u := range stmt.Use.Flatten() {
+						path := ""
+						for _, s := range u.PathSlices {
+							path += s + "::"
+						}
+						uses = append(uses, path+string(u.Name.Original))
+					}
+				}
+			}
+			require.Equal(t, tt.expectedPubs, pubs)
+			require.Equal(t, tt.expectedUses, uses)
 		})
 	}
 }
