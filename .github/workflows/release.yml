@@ -7,13 +7,13 @@ jobs:
   create-release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           fetch-depth: '0' # https://github.com/actions/checkout/issues/217
           token: ${{ secrets.CI_TOKEN }}
-      - uses: actions/setup-go@v4
+      - uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version-file: go.mod
       - uses: goreleaser/goreleaser-action@v6
         with:
           args: release --clean
@@ -25,7 +25,7 @@ jobs:
     needs:
       - create-release
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           repository: gabotechs/dep-tree-action
           token: ${{ secrets.CI_TOKEN }}
@@ -45,7 +45,7 @@ jobs:
     needs:
       - create-release
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           repository: gabotechs/node-dep-tree
           token: ${{ secrets.CI_TOKEN }}
@@ -63,7 +63,7 @@ jobs:
     needs:
       - create-release
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           repository: gabotechs/python-dep-tree
           token: ${{ secrets.CI_TOKEN }}

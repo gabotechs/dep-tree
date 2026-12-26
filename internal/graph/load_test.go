@@ -189,7 +189,7 @@ func TestLoadDeps_loadGraph(t *testing.T) {
 			nodesWithoutParents := g.GetNodesWithoutParents()
 			cycles := g.RemoveCycles(nodesWithoutParents)
 
-			entrypoints := make([]int, 0)
+			entrypoints := make([]int, 0, len(nodesWithoutParents))
 			for _, entrypoint := range nodesWithoutParents {
 				id, _ := strconv.Atoi(entrypoint.Id)
 				entrypoints = append(entrypoints, id)
