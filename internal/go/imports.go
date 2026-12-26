@@ -2,7 +2,6 @@ package golang
 
 import (
 	"go/ast"
-	"path/filepath"
 	"strings"
 
 	"github.com/gabotechs/dep-tree/internal/language"
@@ -13,22 +12,39 @@ func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResul
 	content := file.Content.(*File)
 	result := language.ImportsResult{}
 
-	// 1. Load all the local packages imported by the file that are not
-	//    third party libraries, and that in fact are part of the codebase.
+	// 1. Load all local packages imported by the file (current module, go.work modules,
+	//    and local replace targets).
 	importedPackages := make(map[string][]*Package)
-	thisModule := l.GoMod.Module + "/"
+	blankImportedFiles := make(map[string]struct{})
 	for _, importSpec := range content.AstFile.Imports {
 		importStmt := NewImportStmt(importSpec)
 
-		if !importStmt.IsLocal(thisModule) {
+		localDir := l.resolveLocalImportDir(importStmt.ImportPath)
+		if localDir == "" {
 			continue
 		}
-		pkgs, err := PackagesInDir(filepath.Join(l.Root.AbsDir, importStmt.RelPath(thisModule)))
+		pkgs, err := PackagesInDir(localDir)
 		if err != nil {
 			result.Errors = append(result.Errors, err)
 			continue
 		}
 		for _, pkg := range pkgs {
+			if strings.HasSuffix(pkg.Name, "_test") {
+				continue
+			}
+			if importStmt.ImportName == "_" {
+				targets := pkg.InitFiles
+				if len(targets) == 0 {
+					targets = pkg.NonTestFiles
+				}
+				for _, target := range targets {
+					if _, seen := blankImportedFiles[target.AbsPath]; !seen {
+						blankImportedFiles[target.AbsPath] = struct{}{}
+						result.Imports = append(result.Imports, language.EmptyImport(target.AbsPath))
+					}
+				}
+				continue
+			}
 			name := pkg.Name
 			if importStmt.ImportName != "" {
 				name = importStmt.ImportName
@@ -37,83 +53,56 @@ func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResul
 		}
 	}
 
-	// 2. Walk all the unresolved symbols, and try to match them with the ones
-	//    exported by the current package. An unresolved symbol might be:
-	//    1. a standard library identifier (string, panic, make, ...)
-	//    2. a type of function declared in this same package
-	//    3. a reference to an imported package (e.g. this file: `ast`, `path`, `filepath`, ...)
-	//    This step resolves only symbols from 2.
+	refs := collectFileRefs(content.AstFile)
+
+	// 2. Resolve unqualified references against the current package and dot imports.
 	nonQualifiedResolutions := map[string]struct{}{}
-	for _, unresolved := range content.AstFile.Unresolved {
-		if _, ok := nonQualifiedResolutions[unresolved.Name]; ok {
+	pkgLookup := make([]*Package, 0, 1+len(importedPackages["."]))
+	pkgLookup = append(pkgLookup, content.Package)
+	pkgLookup = append(pkgLookup, importedPackages["."]...)
+
+	for _, name := range refs.unqualified {
+		if _, ok := nonQualifiedResolutions[name]; ok {
 			continue
 		}
-
-		pkgLookup := make([]*Package, 0, 1+len(importedPackages["."]))
-		pkgLookup = append(pkgLookup, content.Package)
-		// Dot imports make a package's symbols available as if they were
-		// local imports.
-		pkgLookup = append(pkgLookup, importedPackages["."]...)
-
-		for _, pkg := range pkgLookup {
-			if f, ok := pkg.SymbolToFile[unresolved.Name]; ok {
-				result.Imports = append(result.Imports, language.SymbolsImport([]string{unresolved.Name}, f.AbsPath))
-				nonQualifiedResolutions[unresolved.Name] = struct{}{}
+		for i, pkg := range pkgLookup {
+			if f, ok := pkg.SymbolToFile[name]; ok {
+				result.Imports = append(result.Imports, language.SymbolsImport([]string{name}, f.AbsPath))
+				nonQualifiedResolutions[name] = struct{}{}
 				break
+			}
+			if i == 0 && content.IsTest {
+				if f, ok := pkg.TestSymbolToFile[name]; ok {
+					result.Imports = append(result.Imports, language.SymbolsImport([]string{name}, f.AbsPath))
+					nonQualifiedResolutions[name] = struct{}{}
+					break
+				}
 			}
 		}
 	}
 
-	// 3. Walk the ast looking for references to imported packages.
+	// 3. Resolve qualified references (pkg.Symbol) against local imported packages.
 	fullyQualifiedResolutions := map[[2]string]struct{}{}
-	for _, decl := range content.AstFile.Decls {
-		ast.Inspect(decl, func(node ast.Node) bool {
-			selectorExpr, ok := node.(*ast.SelectorExpr)
-
-			// 3.1 the node needs to be a `selectorExpr`.
-			if !ok || selectorExpr.Sel == nil {
-				return true
+	for _, ref := range refs.qualified {
+		if _, ok := fullyQualifiedResolutions[ref]; ok {
+			continue
+		}
+		pkgs, ok := importedPackages[ref[0]]
+		if !ok {
+			continue
+		}
+		var absPath string
+		for _, pkg := range pkgs {
+			if f, ok := pkg.SymbolToFile[ref[1]]; ok {
+				absPath = f.AbsPath
+				break
 			}
-
-			// 3.2 the selector element needs to be an identifier.
-			libAlias, ok := selectorExpr.X.(*ast.Ident)
-			if !ok {
-				return true
-			}
-
-			// 3.3 this was already resolved before.
-			key := [2]string{libAlias.Name, selectorExpr.Sel.Name}
-			if _, ok = fullyQualifiedResolutions[key]; ok {
-				return true
-			}
-
-			// 3.4 the selected lib must be in the list of imported packages,
-			//     otherwise it might be a third party library.
-			pkgs, ok := importedPackages[libAlias.Name]
-			if !ok {
-				return true
-			}
-
-			// 3.5 the selector identifier (the right side of the dot) must be in the
-			//     list symbols exported from that package.
-			var absPath string
-			for _, pkg := range pkgs {
-				if f, ok := pkg.SymbolToFile[selectorExpr.Sel.Name]; ok {
-					absPath = f.AbsPath
-				}
-			}
-
-			if absPath == "" {
-				return true
-			}
-
-			result.Imports = append(result.Imports, language.SymbolsImport(
-				[]string{selectorExpr.Sel.Name},
-				absPath,
-			))
-			fullyQualifiedResolutions[key] = struct{}{}
-			return true
-		})
+		}
+		if absPath == "" {
+			continue
+		}
+		result.Imports = append(result.Imports, language.SymbolsImport([]string{ref[1]}, absPath))
+		fullyQualifiedResolutions[ref] = struct{}{}
 	}
 
 	return &result, nil
@@ -136,18 +125,15 @@ func NewImportStmt(imp *ast.ImportSpec) ImportStmt {
 }
 
 func (i *ImportStmt) IsLocal(moduleName string) bool {
-	if !strings.HasSuffix(moduleName, "/") {
-		moduleName += "/"
-	}
-	return strings.HasPrefix(i.ImportPath, moduleName)
+	moduleName = strings.TrimSuffix(moduleName, "/")
+	return i.ImportPath == moduleName || strings.HasPrefix(i.ImportPath, moduleName+"/")
 }
 
 func (i *ImportStmt) RelPath(moduleName string) string {
-	if !strings.HasSuffix(moduleName, "/") {
-		moduleName += "/"
-	}
-	if !i.IsLocal(moduleName) {
+	moduleName = strings.TrimSuffix(moduleName, "/")
+	rel, ok := strings.CutPrefix(i.ImportPath, moduleName+"/")
+	if !ok {
 		return ""
 	}
-	return strings.TrimPrefix(i.ImportPath, moduleName)
+	return rel
 }

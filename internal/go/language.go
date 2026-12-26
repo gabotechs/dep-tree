@@ -2,8 +2,9 @@ package golang
 
 import (
 	"fmt"
-	"go/ast"
+	"maps"
 	"path/filepath"
+	"strings"
 
 	"github.com/gabotechs/dep-tree/internal/language"
 	"github.com/gabotechs/dep-tree/internal/utils"
@@ -14,10 +15,11 @@ var Extensions = []string{
 }
 
 type Language struct {
-	Cfg      *Config
-	GoMod    GoMod
-	Root     utils.SourcesRoot
-	Packages map[string]*ast.Package
+	Cfg          *Config
+	GoMod        GoMod
+	Root         utils.SourcesRoot
+	RelRoot      string
+	LocalModules map[string]string
 }
 
 func NewLanguage(dir string, cfg *Config) (*Language, error) {
@@ -34,17 +36,59 @@ func NewLanguage(dir string, cfg *Config) (*Language, error) {
 		return nil, err
 	}
 
+	localModules := map[string]string{
+		goMod.Module: sourcesRoot.AbsDir,
+	}
+	maps.Copy(localModules, goMod.Replaces)
+
+	relRoot := sourcesRoot.AbsDir
+	if workRoot := findClosestGoWork(sourcesRoot.AbsDir); workRoot != nil {
+		if work, workErr := ParseGoWork(filepath.Join(workRoot.AbsDir, workRoot.FoundFile)); workErr == nil {
+			relRoot = work.Dir
+			for _, useDir := range work.UseDirs {
+				if useMod, modErr := ParseGoMod(filepath.Join(useDir, "go.mod")); modErr == nil {
+					localModules[useMod.Module] = useDir
+					for modPath, targetDir := range useMod.Replaces {
+						if _, exists := localModules[modPath]; !exists {
+							localModules[modPath] = targetDir
+						}
+					}
+				}
+			}
+			maps.Copy(localModules, work.Replaces)
+		}
+	}
+
 	return &Language{
-		Cfg:   cfg,
-		GoMod: *goMod,
-		Root:  *sourcesRoot,
+		Cfg:          cfg,
+		GoMod:        *goMod,
+		Root:         *sourcesRoot,
+		RelRoot:      relRoot,
+		LocalModules: localModules,
 	}, nil
 }
 
-func (l *Language) ParseFile(path string) (*language.FileInfo, error) {
-	if l.Packages == nil {
-		l.Packages = make(map[string]*ast.Package)
+func (l *Language) resolveLocalImportDir(importPath string) string {
+	bestMod := ""
+	bestDir := ""
+	for modPath, modDir := range l.LocalModules {
+		if importPath == modPath || strings.HasPrefix(importPath, modPath+"/") {
+			if len(modPath) > len(bestMod) {
+				bestMod = modPath
+				bestDir = modDir
+			}
+		}
 	}
+	if bestMod == "" {
+		return ""
+	}
+	if rel, ok := strings.CutPrefix(importPath, bestMod+"/"); ok {
+		return filepath.Join(bestDir, rel)
+	}
+	return bestDir
+}
+
+func (l *Language) ParseFile(path string) (*language.FileInfo, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -55,7 +99,11 @@ func (l *Language) ParseFile(path string) (*language.FileInfo, error) {
 		return nil, err
 	}
 
-	relPath, _ := filepath.Rel(l.Root.AbsDir, absPath)
+	relBase := l.RelRoot
+	if relBase == "" {
+		relBase = l.Root.AbsDir
+	}
+	relPath, _ := filepath.Rel(relBase, absPath)
 
 	return &language.FileInfo{
 		Content: file,
@@ -68,6 +116,9 @@ func (l *Language) ParseFile(path string) (*language.FileInfo, error) {
 }
 
 var findClosestDirWithRootFile = utils.MakeCachedFindClosestDirWithRootFile([]string{
-	// NOTE: for now, only support projects that contain a go.mod file.
 	"go.mod",
+})
+
+var findClosestGoWork = utils.MakeCachedFindClosestDirWithRootFile([]string{
+	"go.work",
 })
