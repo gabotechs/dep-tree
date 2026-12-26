@@ -1,6 +1,8 @@
 package golang
 
 import (
+	"os"
+	"path/filepath"
 	"sort"
 	"testing"
 
@@ -49,4 +51,35 @@ func TestExports(t *testing.T) {
 			a.Equal(tt.Expected, actualExports)
 		})
 	}
+}
+
+func TestExports_IgnoresUnderscoreIdentifiers(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/m\n\ngo 1.26\n"), 0o600))
+	filePath := filepath.Join(root, "sample.go")
+	src := `package m
+
+var _ = 1
+var _private = 2
+type Exported[T any] struct{}
+type Alias[T any] = Exported[T]
+func _helper() {}
+func Public() {}
+`
+	require.NoError(t, os.WriteFile(filePath, []byte(src), 0o600))
+
+	lang, err := NewLanguage(filePath, &Config{})
+	require.NoError(t, err)
+	fi, err := lang.ParseFile(filePath)
+	require.NoError(t, err)
+	res, err := lang.ParseExports(fi)
+	require.NoError(t, err)
+
+	var got []string
+	for _, e := range res.Exports {
+		for _, s := range e.Symbols {
+			got = append(got, s.Original)
+		}
+	}
+	require.ElementsMatch(t, []string{"Alias", "Exported", "Public"}, got)
 }
