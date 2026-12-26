@@ -2,20 +2,20 @@
 package js_grammar
 
 type AliasedName struct {
-	Original string `@Ident`
-	Alias    string `("as" @Ident)?`
+	Original string `@(Ident|String)`
+	Alias    string `("as" @(Ident|String))?`
 }
 
 type ExportDeconstruction struct {
-	Names []AliasedName `"{" @@ ("," @@)* ","? "}"`
+	Names []AliasedName `"{" ("type"? @@ ("," "type"? @@)* ","?)? "}"`
 }
 
 type DeclarationExport struct {
-	Name string `"export" "async"? ("let"|"const"|"var"|"function"|"class"|"type"|"interface"|"enum") ALL? @Ident`
+	Name string `"export" "declare"? "async"? "abstract"? ("const" "enum"|"function" ALL?|"let"|"const"|"var"|"class"|"type"|"interface"|"enum"|"namespace") @Ident`
 }
 
 type ListExport struct {
-	ExportDeconstruction *ExportDeconstruction `"export" @@`
+	ExportDeconstruction *ExportDeconstruction `"export" "type"? @@`
 }
 
 type DefaultExport struct {
@@ -23,8 +23,8 @@ type DefaultExport struct {
 }
 
 type ProxyExport struct {
-	ExportDeconstruction *ExportDeconstruction `"export" (@@`
-	ExportAll            bool                  `             | (@ALL`
-	ExportAllAlias       string                `                     ("as" @Ident)?)) `
+	ExportDeconstruction *ExportDeconstruction `"export" "type"? (@@`
+	ExportAll            bool                  `                    | (@ALL`
+	ExportAllAlias       string                `                            ("as" @(Ident|String))?)) `
 	From                 string                `"from" @String`
 }

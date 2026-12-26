@@ -1,6 +1,7 @@
 package js
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -79,7 +80,7 @@ func TestParser_ResolvePath(t *testing.T) {
 		{
 			Name:          "One dot path does not panic",
 			Unresolved:    ".",
-			ExpectedError: "invalid import path .",
+			ExpectedError: "could not perform relative import for '.'",
 		},
 		{
 			Name:          "Two dot path works",
@@ -104,4 +105,181 @@ func TestParser_ResolvePath(t *testing.T) {
 			}
 		})
 	}
+}
+
+func writeTestFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for rel, content := range files {
+		full := filepath.Join(root, rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(t, os.WriteFile(full, []byte(content), 0o600))
+	}
+}
+
+func TestParser_ResolveModernExtensionsAndRelativeDot(t *testing.T) {
+	root := t.TempDir()
+	writeTestFiles(t, root, map[string]string{
+		"package.json":   `{"name": "app", "type": "module"}`,
+		"src/index.ts":   "",
+		"src/a.ts":       "",
+		"src/b.tsx":      "",
+		"src/c.mts":      "",
+		"src/d.cts":      "",
+		"src/styles.css": "",
+	})
+	srcDir := filepath.Join(root, "src")
+
+	tests := []struct {
+		Name       string
+		Unresolved string
+		Expected   string
+		ExpectErr  bool
+	}{
+		{Name: "single dot resolves index.ts", Unresolved: ".", Expected: filepath.Join(srcDir, "index.ts")},
+		{Name: "esm .js resolves .ts", Unresolved: "./a.js", Expected: filepath.Join(srcDir, "a.ts")},
+		{Name: "esm .jsx resolves .tsx", Unresolved: "./b.jsx", Expected: filepath.Join(srcDir, "b.tsx")},
+		{Name: "esm .mjs resolves .mts", Unresolved: "./c.mjs", Expected: filepath.Join(srcDir, "c.mts")},
+		{Name: "esm .cjs resolves .cts", Unresolved: "./d.cjs", Expected: filepath.Join(srcDir, "d.cts")},
+		{Name: "direct .mts import", Unresolved: "./c.mts", Expected: filepath.Join(srcDir, "c.mts")},
+		{Name: "extensionless .mts import", Unresolved: "./c", Expected: filepath.Join(srcDir, "c.mts")},
+		{Name: "non-js asset is not resolved", Unresolved: "./styles.css", ExpectErr: true},
+	}
+
+	lang := &Language{}
+
+	for _, tt := range tests {
+		t.Run(tt.Name, func(t *testing.T) {
+			resolved, err := lang.ResolvePath(tt.Unresolved, srcDir)
+			if tt.ExpectErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, tt.Expected, resolved)
+			}
+		})
+	}
+}
+
+func TestParser_ResolveSubpathImports(t *testing.T) {
+	root := t.TempDir()
+	writeTestFiles(t, root, map[string]string{
+		"package.json": `{
+			"name": "subpath-app",
+			"type": "module",
+			"imports": {
+				"#config": "./src/config.ts",
+				"#utils/*": {
+					"import": "./src/utils/*.ts",
+					"default": "./src/utils/*.js"
+				},
+				"#/*": "./src/*.ts"
+			}
+		}`,
+		"src/config.ts":     "",
+		"src/utils/math.ts": "",
+		"src/app.ts":        "",
+	})
+	srcDir := filepath.Join(root, "src")
+	lang := &Language{}
+
+	tests := []struct {
+		Name       string
+		Unresolved string
+		Expected   string
+	}{
+		{Name: "exact subpath import", Unresolved: "#config", Expected: filepath.Join(srcDir, "config.ts")},
+		{Name: "wildcard conditional subpath import", Unresolved: "#utils/math", Expected: filepath.Join(srcDir, "utils", "math.ts")},
+		{Name: "TS 6.0 #/ root subpath import", Unresolved: "#/app", Expected: filepath.Join(srcDir, "app.ts")},
+		{Name: "unmatched subpath import returns empty", Unresolved: "#unknown", Expected: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.Name, func(t *testing.T) {
+			resolved, err := lang.ResolvePath(tt.Unresolved, srcDir)
+			require.NoError(t, err)
+			require.Equal(t, tt.Expected, resolved)
+		})
+	}
+}
+
+func TestParser_ResolveModernTsConfig(t *testing.T) {
+	lang := &Language{}
+
+	t.Run("paths without baseUrl and no accidental bare resolution", func(t *testing.T) {
+		root := t.TempDir()
+		writeTestFiles(t, root, map[string]string{
+			"package.json": `{"name": "ts6-app"}`,
+			"tsconfig.json": `{
+				"compilerOptions": {
+					"paths": {
+						"@/*": ["./src/*"]
+					}
+				}
+			}`,
+			"src/foo.ts":    "",
+			"top/widget.ts": "",
+		})
+
+		resolved, err := lang.ResolvePath("@/foo", filepath.Join(root, "src"))
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(root, "src", "foo.ts"), resolved)
+
+		// Without baseUrl, bare specifier matching a root folder must NOT resolve locally.
+		bare, err := lang.ResolvePath("top/widget", filepath.Join(root, "src"))
+		require.NoError(t, err)
+		require.Equal(t, "", bare)
+	})
+
+	t.Run("extends with ${configDir} and inherited paths", func(t *testing.T) {
+		root := t.TempDir()
+		writeTestFiles(t, root, map[string]string{
+			"tsconfig.base.json": `{
+				"compilerOptions": {
+					"paths": {
+						"@shared/*": ["./shared/*"],
+						"@/*": ["${configDir}/src/*"]
+					}
+				}
+			}`,
+			"shared/types.ts": "",
+			"apps/web/tsconfig.json": `{
+				"extends": "../../tsconfig.base.json"
+			}`,
+			"apps/web/src/home.ts": "",
+		})
+
+		webSrc := filepath.Join(root, "apps", "web", "src")
+
+		sharedResolved, err := lang.ResolvePath("@shared/types", webSrc)
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(root, "shared", "types.ts"), sharedResolved)
+
+		localResolved, err := lang.ResolvePath("@/home", webSrc)
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(webSrc, "home.ts"), localResolved)
+	})
+
+	t.Run("solution-style tsconfig with references", func(t *testing.T) {
+		root := t.TempDir()
+		writeTestFiles(t, root, map[string]string{
+			"tsconfig.json": `{
+				"files": [],
+				"references": [
+					{ "path": "./tsconfig.app.json" }
+				]
+			}`,
+			"tsconfig.app.json": `{
+				"compilerOptions": {
+					"paths": {
+						"@/*": ["./src/*"]
+					}
+				}
+			}`,
+			"src/main.ts": "",
+		})
+
+		resolved, err := lang.ResolvePath("@/main", filepath.Join(root, "src"))
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(root, "src", "main.ts"), resolved)
+	})
 }

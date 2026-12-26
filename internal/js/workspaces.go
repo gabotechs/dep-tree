@@ -7,7 +7,26 @@ import (
 	"strings"
 
 	"github.com/gabotechs/dep-tree/internal/utils"
+	"gopkg.in/yaml.v3"
 )
+
+const pnpmWorkspaceFile = "pnpm-workspace.yaml"
+
+type pnpmWorkspace struct {
+	Packages []string `yaml:"packages"`
+}
+
+var readPnpmWorkspace = utils.Cached1In2Out(func(path string) (*pnpmWorkspace, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var result pnpmWorkspace
+	if err := yaml.Unmarshal(content, &result); err != nil {
+		return nil, fmt.Errorf("error parsing %q: %w", path, err)
+	}
+	return &result, nil
+})
 
 type Workspaces struct {
 	// ws is a map from packageJson name to absolute path.
@@ -22,6 +41,9 @@ func allDirsWithAPackageJson(start string) ([]string, error) {
 	var result []string
 	for _, entry := range dir {
 		if entry.IsDir() {
+			if entry.Name() == "node_modules" || entry.Name() == ".git" {
+				continue
+			}
 			more, err := allDirsWithAPackageJson(filepath.Join(start, entry.Name()))
 			if err != nil {
 				return nil, err
@@ -34,22 +56,48 @@ func allDirsWithAPackageJson(start string) ([]string, error) {
 	return result, nil
 }
 
-func searchFirstPackageJsonWithWorkspaces(searchPath string) (*packageJson, error) {
+func searchWorkspaceRoot(searchPath string) (string, []string, error) {
+	pnpmPath := filepath.Join(searchPath, pnpmWorkspaceFile)
+	if utils.FileExists(pnpmPath) {
+		ws, err := readPnpmWorkspace(pnpmPath)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(ws.Packages) > 0 {
+			return searchPath, ws.Packages, nil
+		}
+	}
 	packageJsonPath := filepath.Join(searchPath, packageJsonFile)
 	if utils.FileExists(packageJsonPath) {
 		result, err := readPackageJson(packageJsonPath)
 		if err != nil {
-			return nil, err
+			return "", nil, err
 		}
-		if len(result.workspaces()) > 0 {
-			return result, nil
+		if ws := result.workspaces(); len(ws) > 0 {
+			return result.absPath, ws, nil
 		}
 	}
 	nextSearchPath := filepath.Dir(searchPath)
 	if nextSearchPath != searchPath {
-		return searchFirstPackageJsonWithWorkspaces(nextSearchPath)
+		return searchWorkspaceRoot(nextSearchPath)
 	}
-	return nil, nil
+	return "", nil, nil
+}
+
+func matchesWorkspacePatterns(rel string, patterns []string) (bool, error) {
+	matched := false
+	for _, pattern := range patterns {
+		pattern, negated := strings.CutPrefix(pattern, "!")
+		pattern = strings.TrimSuffix(pattern, "/")
+		ok, err := utils.GlobstarMatch(pattern, rel)
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			matched = !negated
+		}
+	}
+	return matched, nil
 }
 
 var NewWorkspaces = utils.Cached1In1OutErr(func(searchPath string) (*Workspaces, error) {
@@ -57,28 +105,31 @@ var NewWorkspaces = utils.Cached1In1OutErr(func(searchPath string) (*Workspaces,
 	if err != nil {
 		return nil, err
 	}
-	rootPackageJson, err := searchFirstPackageJsonWithWorkspaces(searchPath)
+	rootDir, patterns, err := searchWorkspaceRoot(searchPath)
 	if err != nil {
 		return nil, err
 	}
-	if rootPackageJson == nil {
+	if rootDir == "" {
 		return nil, nil
 	}
-	dirsWithAPackageJson, err := allDirsWithAPackageJson(rootPackageJson.absPath)
+	dirsWithAPackageJson, err := allDirsWithAPackageJson(rootDir)
+	if err != nil {
+		return nil, err
+	}
 	workspacesMap := map[string]*packageJson{}
 
 	for _, dir := range dirsWithAPackageJson {
-		for _, ws := range rootPackageJson.workspaces() {
-			rel, _ := filepath.Rel(rootPackageJson.absPath, dir)
-			match, err := utils.GlobstarMatch(ws, rel)
+		rel, _ := filepath.Rel(rootDir, dir)
+		match, err := matchesWorkspacePatterns(rel, patterns)
+		if err != nil {
+			return nil, err
+		}
+		if match {
+			pkgJson, err := readPackageJson(dir)
 			if err != nil {
 				return nil, err
 			}
-			if match {
-				pkgJson, err := readPackageJson(dir)
-				if err != nil {
-					return nil, err
-				}
+			if pkgJson.Name != "" {
 				workspacesMap[pkgJson.Name] = pkgJson
 			}
 		}
@@ -119,9 +170,12 @@ func (w *Workspaces) ResolveFromWorkspaces(unresolved string) (string, error) {
 		if fullPath == "" {
 			return "", fmt.Errorf("workspace '%s' has no index file", pkgJson.absPath)
 		}
-	} else {
-		fullPath = filepath.Join(pkgJson.absPath, rest)
+		return fullPath, nil
 	}
+	if exported := pkgJson.resolveExportFile("./" + rest); exported != "" {
+		return exported, nil
+	}
+	fullPath = filepath.Join(pkgJson.absPath, rest)
 	result := getFileAbsPath(fullPath)
 	if result == "" {
 		return "", fmt.Errorf("path '%s' matched workspace '%s', but no file '%s' does not exist", unresolved, firstSlice, fullPath)

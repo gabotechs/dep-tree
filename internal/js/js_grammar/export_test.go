@@ -54,6 +54,36 @@ func TestExport(t *testing.T) {
 			ExpectedDeclaration: []string{"MyInterface"},
 		},
 		{
+			Name:                `export abstract class BaseService {}`,
+			ExpectedDeclaration: []string{"BaseService"},
+		},
+		{
+			Name:                `export const enum Direction { Up, Down }`,
+			ExpectedDeclaration: []string{"Direction"},
+		},
+		{
+			Name:                `export declare function parse(s: string): void`,
+			ExpectedDeclaration: []string{"parse"},
+		},
+		{
+			Name:                `export namespace Utils {}`,
+			ExpectedDeclaration: []string{"Utils"},
+		},
+		{
+			Name: `export type { Foo, Bar as Baz };`,
+			ExpectedList: []AliasedName{
+				{Original: "Foo"},
+				{Original: "Bar", Alias: "Baz"},
+			},
+		},
+		{
+			Name: `export { type Foo, Bar as "bar-name" };`,
+			ExpectedList: []AliasedName{
+				{Original: "Foo"},
+				{Original: "Bar", Alias: "bar-name"},
+			},
+		},
+		{
 			Name: `export { name1, nameN };`,
 			ExpectedList: []AliasedName{
 				{Original: "name1"},
@@ -197,6 +227,45 @@ func TestExport(t *testing.T) {
 					},
 				},
 				From: "module-name",
+			}},
+		},
+		{
+			Name: `export type * from './types'`,
+			ExpectedProxy: []*ProxyExport{{
+				ExportAll: true,
+				From:      "./types",
+			}},
+		},
+		{
+			Name: `export type * as Types from './types'`,
+			ExpectedProxy: []*ProxyExport{{
+				ExportAll:      true,
+				ExportAllAlias: "Types",
+				From:           "./types",
+			}},
+		},
+		{
+			Name: `export type { Foo, Bar as Baz } from './types'`,
+			ExpectedProxy: []*ProxyExport{{
+				ExportDeconstruction: &ExportDeconstruction{
+					Names: []AliasedName{
+						{Original: "Foo"},
+						{Original: "Bar", Alias: "Baz"},
+					},
+				},
+				From: "./types",
+			}},
+		},
+		{
+			Name: `export { type Foo, "bar-name" as bar } from './mod'`,
+			ExpectedProxy: []*ProxyExport{{
+				ExportDeconstruction: &ExportDeconstruction{
+					Names: []AliasedName{
+						{Original: "Foo"},
+						{Original: "bar-name", Alias: "bar"},
+					},
+				},
+				From: "./mod",
 			}},
 		},
 	}

@@ -18,9 +18,9 @@ type Statement struct {
 	StaticImport  *StaticImport  `| @@`
 	Require       *Require       `| @@`
 	// exports.
+	ProxyExport       *ProxyExport       `| @@`
 	DeclarationExport *DeclarationExport `| @@`
 	DefaultExport     *DefaultExport     `| @@`
-	ProxyExport       *ProxyExport       `| @@`
 	ListExport        *ListExport        `| @@`
 }
 
@@ -34,7 +34,7 @@ var (
 			{"ALL", `\*`},
 			{"Punct", `[:,{}()]`},
 			{"Ident", `[_$a-zA-Z][_$a-zA-Z0-9]*`},
-			{"String", `'(?:\\.|[^'])*'` + "|" + `"(?:\\.|[^"])*"`},
+			{"String", `'(?:\\[\s\S]|[^'\n\r])*'` + "|" + `"(?:\\[\s\S]|[^"\n\r])*"`},
 			{"BacktickString", "`(?:\\\\.|[^`])*`"},
 			{"Comment", `//.*|/\*(.|\n)*?\*/`},
 			{"Whitespace", `\s+`},

@@ -101,3 +101,60 @@ func TestWorkspaces_ResolveFromWorkspaces(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkspaces_PnpmAndExportsAndSkipNodeModules(t *testing.T) {
+	root := t.TempDir()
+	writeTestFiles(t, root, map[string]string{
+		"pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n  - '!packages/ignored'\n",
+		"packages/ui/package.json": `{
+			"name": "@acme/ui",
+			"exports": {
+				".": {
+					"import": "./src/entry.ts",
+					"default": "./dist/entry.js"
+				},
+				"./button": "./src/components/button.tsx",
+				"./icons/*": "./src/icons/*.ts"
+			}
+		}`,
+		"packages/ui/src/entry.ts":              "",
+		"packages/ui/src/components/button.tsx": "",
+		"packages/ui/src/icons/arrow.ts":        "",
+		"packages/unbuilt/package.json": `{
+			"name": "@acme/unbuilt",
+			"exports": {
+				".": "./dist/index.js"
+			}
+		}`,
+		"packages/unbuilt/src/index.ts":      "",
+		"packages/ignored/package.json":      `{"name": "@acme/ignored"}`,
+		"packages/ignored/src/index.ts":      "",
+		"node_modules/fake-pkg/package.json": `{"name": "fake-pkg"}`,
+		"node_modules/fake-pkg/index.js":     "",
+	})
+
+	ws, err := NewWorkspaces(filepath.Join(root, "packages", "ui"))
+	require.NoError(t, err)
+	require.NotNil(t, ws)
+
+	// Ignored workspace and node_modules packages must not be registered.
+	require.NotContains(t, ws.ws, "@acme/ignored")
+	require.NotContains(t, ws.ws, "fake-pkg")
+
+	rootEntry, err := ws.ResolveFromWorkspaces("@acme/ui")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(root, "packages", "ui", "src", "entry.ts"), rootEntry)
+
+	subpathEntry, err := ws.ResolveFromWorkspaces("@acme/ui/button")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(root, "packages", "ui", "src", "components", "button.tsx"), subpathEntry)
+
+	wildcardEntry, err := ws.ResolveFromWorkspaces("@acme/ui/icons/arrow")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(root, "packages", "ui", "src", "icons", "arrow.ts"), wildcardEntry)
+
+	// When exports points to unbuilt ./dist/index.js, fallback to src/index.ts.
+	unbuiltEntry, err := ws.ResolveFromWorkspaces("@acme/unbuilt")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(root, "packages", "unbuilt", "src", "index.ts"), unbuiltEntry)
+}

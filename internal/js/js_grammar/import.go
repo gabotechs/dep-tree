@@ -2,7 +2,7 @@
 package js_grammar
 
 type ImportDeconstruction struct {
-	Names []string `"{" "type"? @Ident ("as" Ident)? ("," ("type"? @Ident ("as" Ident)?)?)* "}"`
+	Names []string `"{" ("type"? @(Ident|String) ("as" (Ident|String))? ("," ("type"? @(Ident|String) ("as" (Ident|String))?)?)*)? "}"`
 }
 
 type AllImport struct {
@@ -20,12 +20,12 @@ type Imported struct {
 }
 
 type StaticImport struct {
-	Imported *Imported `"import" "type"? (@@ "from")?`
+	Imported *Imported `"import" ("type" | "defer" | "source")? (@@ "from")?`
 	Path     string    `@String`
 }
 
 type DynamicImport struct {
-	Path string `"import" "(" @String ")"`
+	Path string `"import" "(" @String (")" | ",")`
 }
 
 type Require struct {

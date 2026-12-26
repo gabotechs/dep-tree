@@ -1,9 +1,11 @@
 package js
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gabotechs/dep-tree/internal/utils"
@@ -18,12 +20,10 @@ func (l *Language) ResolvePath(unresolved string, dir string) (string, error) {
 
 	if len(unresolved) == 0 {
 		return "", errors.New("import path cannot be empty")
-	} else if len(unresolved) == 1 {
-		return "", fmt.Errorf("invalid import path %s", unresolved)
 	}
 
-	// 1. If import is relative.
-	if unresolved[0] == '.' && (unresolved[1] == '/' || unresolved[1] == '.') {
+	// 1. If import is relative (".", "./...", "..", "../...").
+	if unresolved == "." || unresolved == ".." || strings.HasPrefix(unresolved, "./") || strings.HasPrefix(unresolved, "../") {
 		absPath = getFileAbsPath(filepath.Join(dir, unresolved))
 		if absPath == "" {
 			return "", fmt.Errorf("could not perform relative import for '%s' because the file or dir was not found", unresolved)
@@ -31,7 +31,38 @@ func (l *Language) ResolvePath(unresolved string, dir string) (string, error) {
 		return absPath, nil
 	}
 
-	// 2. If is imported from a workspace.
+	// 2. If import is a package.json subpath import (starting with '#').
+	if unresolved[0] == '#' {
+		packageJsonPath := findClosestPackageJsonPath(dir)
+		if packageJsonPath == "" {
+			return "", nil
+		}
+		pkgJson, err := readPackageJson(packageJsonPath)
+		if err != nil {
+			return "", err
+		}
+		candidates, matched := matchSubpathPattern(pkgJson.Imports, unresolved)
+		if !matched {
+			return "", nil
+		}
+		for _, candidate := range candidates {
+			if strings.HasPrefix(candidate, "./") || candidate == "." {
+				if resolved := getFileAbsPath(filepath.Join(pkgJson.absPath, candidate)); resolved != "" {
+					return resolved, nil
+				}
+			} else if l.Cfg == nil || l.Cfg.Workspaces {
+				workspaces, wsErr := NewWorkspaces(dir)
+				if wsErr == nil && workspaces != nil {
+					if resolved, _ := workspaces.ResolveFromWorkspaces(candidate); resolved != "" {
+						return resolved, nil
+					}
+				}
+			}
+		}
+		return "", nil
+	}
+
+	// 3. If imported from a workspace.
 	if l.Cfg == nil || l.Cfg.Workspaces {
 		workspaces, err := NewWorkspaces(dir)
 		if err != nil {
@@ -43,32 +74,26 @@ func (l *Language) ResolvePath(unresolved string, dir string) (string, error) {
 		}
 	}
 
-	// 3. If is imported from baseUrl.
-
-	// 3.1 first load the appropriate tsconfig.json file
-	packageJsonPath := findClosestPackageJsonPath(dir)
-	if packageJsonPath == "" {
+	// 4. Load the closest tsconfig.json / jsconfig.json file.
+	tsConfigRoot := findClosestTsConfigDir(dir)
+	if tsConfigRoot == nil {
 		return "", nil
 	}
-	tsConfigPath := filepath.Join(filepath.Dir(packageJsonPath), tsConfigFile)
-
-	// 3.2 if there's no tsconfig file, then nothing else can be done.
-	if !utils.FileExists(tsConfigPath) {
-		return "", nil
-	}
+	tsConfigPath := filepath.Join(tsConfigRoot.AbsDir, tsConfigRoot.FoundFile)
 	tsConfig, err := ParseTsConfig(tsConfigPath)
 	if err != nil {
 		return "", fmt.Errorf("found TypeScript config file in %s but there was an error reading it: %w", tsConfigPath, err)
 	}
 
-	// 3.2 then use it for resolving the base url.
-	resolved := tsConfig.ResolveFromBaseUrl(unresolved)
-	absPath = getFileAbsPath(resolved)
-	if absPath != "" {
-		return absPath, nil
+	// 4.1 Resolve from baseUrl (when explicitly configured).
+	if resolved := tsConfig.ResolveFromBaseUrl(unresolved); resolved != "" {
+		absPath = getFileAbsPath(resolved)
+		if absPath != "" {
+			return absPath, nil
+		}
 	}
 
-	// 4. If imported from a path override.
+	// 4.2 Resolve from paths override.
 	if l.Cfg == nil || l.Cfg.TsConfigPaths {
 		candidates := tsConfig.ResolveFromPaths(unresolved)
 
@@ -86,10 +111,40 @@ func (l *Language) ResolvePath(unresolved string, dir string) (string, error) {
 	return "", nil
 }
 
+// knownExtsLongestFirst checks compound extensions (.d.mts, .d.cts, .d.ts) before single extensions.
+var knownExtsLongestFirst = func() []string {
+	exts := make([]string, len(Extensions))
+	for i, ext := range Extensions {
+		exts[i] = "." + ext
+	}
+	slices.SortFunc(exts, func(a, b string) int {
+		return cmp.Compare(len(b), len(a))
+	})
+	return exts
+}()
+
+var tsExtSubstitutions = map[string][]string{
+	".js":  {".ts", ".tsx", ".d.ts"},
+	".jsx": {".tsx"},
+	".mjs": {".mts", ".d.mts"},
+	".cjs": {".cts", ".d.cts"},
+}
+
 func retrieveWithExt(absPath string) string {
-	for _, ext := range Extensions {
-		if strings.HasSuffix(absPath, "."+ext) {
-			absPath = absPath[0 : len(absPath)-len("."+ext)]
+	for _, ext := range knownExtsLongestFirst {
+		if strings.HasSuffix(absPath, ext) {
+			if utils.FileExists(absPath) {
+				return absPath
+			}
+			if subs, ok := tsExtSubstitutions[ext]; ok {
+				base := strings.TrimSuffix(absPath, ext)
+				for _, sub := range subs {
+					if utils.FileExists(base + sub) {
+						return base + sub
+					}
+				}
+			}
+			return ""
 		}
 	}
 	for _, ext := range Extensions {
@@ -107,16 +162,22 @@ func getFileAbsPath(id string) string {
 	case err != nil:
 		return ""
 	case utils.DirExists(absPath):
-		pckJson, err := readPackageJson(absPath)
-		if err != nil || pckJson.Main == "" {
-			return retrieveWithExt(filepath.Join(absPath, "index"))
-		} else {
-			return retrieveWithExt(filepath.Join(absPath, pckJson.Main))
+		if pckJson, err := readPackageJson(absPath); err == nil {
+			if exported := pckJson.resolveExportFile("."); exported != "" {
+				return exported
+			}
+			return pckJson.fallbackEntry()
 		}
+		return retrieveWithExt(filepath.Join(absPath, "index"))
 	default:
 		return retrieveWithExt(absPath)
 	}
 }
+
+var findClosestTsConfigDir = utils.MakeCachedFindClosestDirWithRootFile([]string{
+	tsConfigFile,
+	jsConfigFile,
+})
 
 // findPackageJson starts from a search path and goes up dir by dir
 // until a package.json file is found. If one is found, it returns the
