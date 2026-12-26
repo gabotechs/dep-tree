@@ -45,6 +45,25 @@ func TestMod(t *testing.T) {
 				Local: true,
 			}},
 		},
+		{
+			Name: `#[path = "unix/imp.rs"] pub mod imp;`,
+			ExpectedMods: []Mod{{
+				PathAttr: &PathAttr{Path: PathString("unix/imp.rs")},
+				Pub:      true,
+				Name:     Ident("imp"),
+			}},
+		},
+		{
+			Name: `#[path = "custom.rs"] #[cfg(unix)] mod custom;`,
+			ExpectedMods: []Mod{{
+				PathAttr: &PathAttr{Path: PathString("custom.rs")},
+				Name:     Ident("custom"),
+			}},
+		},
+		{
+			Name:         `macro_rules! def { ($m:ident) => { mod $m; }; }`,
+			ExpectedMods: nil,
+		},
 	}
 
 	for _, tt := range tests {
@@ -52,7 +71,7 @@ func TestMod(t *testing.T) {
 			a := require.New(t)
 
 			content := []byte(tt.Name)
-			parsed, err := parser.ParseBytes("", content)
+			parsed, err := parseBytes("", content)
 			a.NoError(err)
 
 			var mods []Mod

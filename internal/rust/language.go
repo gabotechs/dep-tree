@@ -24,10 +24,14 @@ func (l *Language) ParseFile(id string) (*language.FileInfo, error) {
 		return nil, err
 	}
 	cargoToml, err := findClosestCargoToml(filepath.Dir(id))
-	if err != nil {
+	if err != nil || cargoToml == nil {
 		return file, nil
 	}
 	file.Package = cargoToml.PackageDefinition.Name
-	file.RelPath, _ = filepath.Rel(cargoToml.path, id)
+	relBase := cargoToml.path
+	if cargoToml.workspaceRoot != "" {
+		relBase = cargoToml.workspaceRoot
+	}
+	file.RelPath, _ = filepath.Rel(relBase, id)
 	return file, nil
 }

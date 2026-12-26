@@ -16,7 +16,7 @@ func (l *Language) ParseExports(file *language.FileInfo) (*language.ExportsResul
 		switch {
 		case stmt.Use != nil && stmt.Use.Pub:
 			for _, use := range stmt.Use.Flatten() {
-				path, err := resolve(use.PathSlices, file.AbsPath)
+				path, err := resolve(use.PathSlices, file.AbsPath, use.InlineMods...)
 				if err != nil {
 					errors = append(errors, fmt.Errorf("error resolving use statement for name %s: %w", use.Name.Original, err))
 					continue
@@ -36,7 +36,7 @@ func (l *Language) ParseExports(file *language.FileInfo) (*language.ExportsResul
 					})
 				}
 			}
-		case stmt.Pub != nil:
+		case stmt.Pub != nil && stmt.Pub.Name != "_":
 			exports = append(exports, language.ExportEntry{
 				Symbols: []language.ExportSymbol{{Original: string(stmt.Pub.Name)}},
 				AbsPath: file.AbsPath,
