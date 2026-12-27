@@ -2,7 +2,9 @@ package check
 
 import (
 	"errors"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gabotechs/dep-tree/internal/graph"
@@ -28,11 +30,13 @@ func Check[T any](
 	}
 
 	// 2. Check for rule violations in the graph.
+	whiteListKeys := slices.Sorted(maps.Keys(cfg.WhiteList))
+	blackListKeys := slices.Sorted(maps.Keys(cfg.BlackList))
 	sb := strings.Builder{}
 	for _, node := range g.AllNodes() {
 		for _, dep := range g.FromId(node.Id) {
 			from, to := cfg.rel(node.Id), cfg.rel(dep.Id)
-			pass, reason, err := cfg.Check(from, to)
+			pass, reason, err := cfg.checkWithKeys(from, to, whiteListKeys, blackListKeys)
 			if err != nil {
 				return err
 			} else if !pass {
@@ -80,30 +84,37 @@ func Check[T any](
 	return nil
 }
 
-func (c *Config) whiteListCheck(from, to string) (bool, string, error) {
-	for k, rule := range c.WhiteList {
+func (c *Config) whiteListCheck(from, to string, keys []string) (bool, string, error) {
+	for _, k := range keys {
+		rule := c.WhiteList[k]
 		doesMatch, err := utils.GlobstarMatch(k, from)
 		if err != nil {
 			return false, "", err
 		}
-		if doesMatch {
-			for _, dest := range rule.To {
-				shouldPass, err := utils.GlobstarMatch(dest, to)
-				if err != nil {
-					return false, "", err
-				}
-				if shouldPass {
-					return true, "", nil
-				}
+		if !doesMatch {
+			continue
+		}
+		allowed := false
+		for _, dest := range rule.To {
+			shouldPass, err := utils.GlobstarMatch(dest, to)
+			if err != nil {
+				return false, "", err
 			}
+			if shouldPass {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
 			return false, rule.Reason, nil
 		}
 	}
 	return true, "", nil
 }
 
-func (c *Config) blackListCheck(from, to string) (bool, string, error) {
-	for k, v := range c.BlackList {
+func (c *Config) blackListCheck(from, to string, keys []string) (bool, string, error) {
+	for _, k := range keys {
+		v := c.BlackList[k]
 		doesMatch, err := utils.GlobstarMatch(k, from)
 		if err != nil {
 			return false, "", err
@@ -124,12 +135,21 @@ func (c *Config) blackListCheck(from, to string) (bool, string, error) {
 	return true, "", nil
 }
 
-func (c *Config) Check(from, to string) (bool, string, error) {
-	pass, reason, err := c.blackListCheck(from, to)
+func (c *Config) checkWithKeys(from, to string, whiteListKeys, blackListKeys []string) (bool, string, error) {
+	pass, reason, err := c.blackListCheck(from, to, blackListKeys)
 	if err != nil || !pass {
 		return pass, reason, err
 	}
-	return c.whiteListCheck(from, to)
+	return c.whiteListCheck(from, to, whiteListKeys)
+}
+
+func (c *Config) Check(from, to string) (bool, string, error) {
+	return c.checkWithKeys(
+		from,
+		to,
+		slices.Sorted(maps.Keys(c.WhiteList)),
+		slices.Sorted(maps.Keys(c.BlackList)),
+	)
 }
 
 func (c *Config) rel(p string) string {

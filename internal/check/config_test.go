@@ -81,3 +81,78 @@ func TestConfig_Check(t *testing.T) {
 		})
 	}
 }
+
+func TestConfig_Check_OverlappingRules(t *testing.T) {
+	tests := []struct {
+		Name   string
+		Config Config
+		From   string
+		To     string
+		Passes bool
+		Reason string
+	}{
+		{
+			Name: "overlapping allow fails when any matching rule rejects",
+			Config: Config{
+				WhiteList: map[string]WhiteListEntries{
+					"src/**":        {To: []string{"src/**"}, Reason: "src only"},
+					"src/domain/**": {To: []string{"src/domain/**"}, Reason: "domain only"},
+				},
+			},
+			From:   "src/domain/a.ts",
+			To:     "src/ui/b.ts",
+			Passes: false,
+			Reason: "domain only",
+		},
+		{
+			Name: "overlapping allow passes when all matching rules allow",
+			Config: Config{
+				WhiteList: map[string]WhiteListEntries{
+					"src/**":        {To: []string{"src/**"}, Reason: "src only"},
+					"src/domain/**": {To: []string{"src/domain/**"}, Reason: "domain only"},
+				},
+			},
+			From:   "src/domain/a.ts",
+			To:     "src/domain/b.ts",
+			Passes: true,
+		},
+		{
+			Name: "overlapping allow failing rules report deterministic reason",
+			Config: Config{
+				WhiteList: map[string]WhiteListEntries{
+					"src/**":        {To: []string{"src/shared/**"}, Reason: "src only shared"},
+					"src/domain/**": {To: []string{"src/domain/**"}, Reason: "domain only"},
+				},
+			},
+			From:   "src/domain/a.ts",
+			To:     "other/x.ts",
+			Passes: false,
+			Reason: "src only shared",
+		},
+		{
+			Name: "overlapping deny rules report deterministic reason",
+			Config: Config{
+				BlackList: map[string][]BlackListEntry{
+					"src/**":        {{To: "other/**", Reason: "no other from src"}},
+					"src/domain/**": {{To: "other/**", Reason: "no other from domain"}},
+				},
+			},
+			From:   "src/domain/a.ts",
+			To:     "other/x.ts",
+			Passes: false,
+			Reason: "no other from src",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.Name, func(t *testing.T) {
+			a := require.New(t)
+			for range 20 {
+				pass, reason, err := tt.Config.Check(tt.From, tt.To)
+				a.NoError(err)
+				a.Equal(tt.Passes, pass)
+				a.Equal(tt.Reason, reason)
+			}
+		})
+	}
+}
