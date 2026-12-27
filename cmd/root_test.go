@@ -286,7 +286,7 @@ func TestFilesFromArgs(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.Name, func(t *testing.T) {
 			a := require.New(t)
-			result, err := filesFromArgs(tt.Input)
+			result, err := filesFromArgs(tt.Input, "")
 			if tt.Error != "" {
 				a.ErrorContains(err, tt.Error)
 			} else {
@@ -339,5 +339,66 @@ func TestFlagPrecedenceOverConfigFile(t *testing.T) {
 	t.Run("explicit CLI flag applies without config file", func(t *testing.T) {
 		tree := runTree("tree", mainPath, "--json", "--python-exclude-conditional-imports")
 		require.Nil(t, tree["main.py"])
+	})
+}
+
+func TestCheckEntrypoints(t *testing.T) {
+	t.Run("resolves Go entrypoints relative to config directory", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/demo\n\ngo 1.21\n"), 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "pkg", "a"), 0o700))
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "pkg", "b"), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "pkg", "b", "b.go"), []byte("package b\n\nconst Val = 1\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "pkg", "a", "a.go"), []byte("package a\n\nimport \"example.com/demo/pkg/b\"\n\nvar X = b.Val\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nimport \"example.com/demo/pkg/a\"\n\nfunc main() { _ = a.X }\n"), 0o600))
+
+		cfgPath := filepath.Join(root, ".dep-tree.yml")
+		cfgYAML := "check:\n  entrypoints:\n    - main.go\n  deny:\n    'pkg/a/**':\n      - 'pkg/b/**'\n"
+		require.NoError(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0o600))
+
+		err := NewRoot([]string{"check", "--config", cfgPath}).Execute()
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "pkg/a/a.go -> pkg/b/b.go")
+	})
+
+	t.Run("expands glob patterns in entrypoints", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(root, "pyproject.toml"), []byte("[project]\nname = \"demo\"\n"), 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "src"), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "src", "secret.py"), []byte("X = 1\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "src", "entry.py"), []byte("from src import secret\n"), 0o600))
+
+		cfgPath := filepath.Join(root, ".dep-tree.yml")
+		cfgYAML := "check:\n  entrypoints:\n    - 'src/*'\n  deny:\n    'src/entry.py':\n      - 'src/secret.py'\n"
+		require.NoError(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0o600))
+
+		err := NewRoot([]string{"check", "--config", cfgPath}).Execute()
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "src/entry.py -> src/secret.py")
+	})
+
+	t.Run("accepts absolute paths in entrypoints", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(root, "pyproject.toml"), []byte("[project]\nname = \"demo\"\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "dep.py"), []byte("X = 1\n"), 0o600))
+		mainPath := filepath.Join(root, "main.py")
+		require.NoError(t, os.WriteFile(mainPath, []byte("import dep\n"), 0o600))
+
+		cfgPath := filepath.Join(root, ".dep-tree.yml")
+		cfgYAML := "check:\n  entrypoints:\n    - " + mainPath + "\n"
+		require.NoError(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0o600))
+
+		err := NewRoot([]string{"check", "--config", cfgPath}).Execute()
+		require.NoError(t, err)
+	})
+
+	t.Run("missing entrypoints error names the config file", func(t *testing.T) {
+		root := t.TempDir()
+		cfgPath := filepath.Join(root, "custom.yml")
+		require.NoError(t, os.WriteFile(cfgPath, []byte("check:\n  entrypoints: []\n"), 0o600))
+
+		err := NewRoot([]string{"check", "--config", cfgPath}).Execute()
+		require.Error(t, err)
+		require.Contains(t, err.Error(), cfgPath)
 	})
 }

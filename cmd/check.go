@@ -28,12 +28,17 @@ func CheckCmd(cfgF func() (*config.Config, error)) *cobra.Command {
 			}
 
 			if len(cfg.Check.Entrypoints) == 0 {
-				return fmt.Errorf(`config file "%s" has no entrypoints`, cfg.Path)
+				return fmt.Errorf(`config file "%s" has no entrypoints`, cfg.FilePath)
 			}
-			lang, err := inferLang(cfg.Check.Entrypoints, cfg)
+			entrypoints, err := filesFromArgs(cfg.Check.Entrypoints, cfg.Path)
 			if err != nil {
 				return err
 			}
+			lang, err := inferLang(entrypoints, cfg)
+			if err != nil {
+				return err
+			}
+			cfg.Check.Entrypoints = entrypoints
 			parser := language.NewParser(lang)
 			applyConfigToParser(parser, cfg)
 

@@ -20,7 +20,11 @@ func Check[T any](
 	// 1. build the graph.
 	files := make([]string, len(cfg.Entrypoints))
 	for i, file := range cfg.Entrypoints {
-		files[i] = filepath.Join(cfg.Path, file)
+		if filepath.IsAbs(file) {
+			files[i] = file
+		} else {
+			files[i] = filepath.Join(cfg.Path, file)
+		}
 	}
 
 	g := graph.NewGraph[T]()

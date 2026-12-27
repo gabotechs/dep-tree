@@ -19,7 +19,7 @@ func TreeCmd(cfgF func() (*config.Config, error)) *cobra.Command {
 		Args:    cobra.MinimumNArgs(1),
 		GroupID: renderGroupId,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			files, err := filesFromArgs(args)
+			files, err := filesFromArgs(args, "")
 			if err != nil {
 				return err
 			}
