@@ -12,7 +12,7 @@ Lean notes on repo layout, verification, and non-obvious quirks.
 
 - **Go unit tests (fast, offline):** run package tests excluding `internal/tui`, e.g. `go test ./cmd/... ./internal/js/... ./internal/python/... ./internal/rust/... ./internal/go/...`
 - **`internal/tui` tests:** `TestTui` clones pinned external GitHub repos into `/tmp/dep-tree-tests` on first run (network-dependent).
-- **Go lint:** uses `golangci-lint` v2 (`.golangci.yml`, pinned in `.github/workflows/test-tag.yml`). Keep it compatible with `go.mod`'s Go version.
+- **Go lint:** uses `golangci-lint` v2 (`.golangci.yml`, pinned in `.github/workflows/test.yml`). Keep it compatible with `go.mod`'s Go version.
 - **Web app:**
   ```bash
   cd web && npm run lint && npm run test && npm run build
