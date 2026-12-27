@@ -200,10 +200,14 @@ func inferLang(files []string, cfg *config.Config) (language.Language, error) {
 	}
 }
 
-func filesFromArgs(args []string) ([]string, error) {
+func filesFromArgs(args []string, baseDir string) ([]string, error) {
 	var result []string
 	for _, arg := range args {
-		basepath, pattern := doublestar.SplitPattern(arg)
+		argBase, pattern := doublestar.SplitPattern(filepath.ToSlash(arg))
+		basepath := filepath.FromSlash(argBase)
+		if baseDir != "" && !filepath.IsAbs(arg) {
+			basepath = filepath.Join(baseDir, basepath)
+		}
 		fsys := os.DirFS(basepath)
 		matches, err := doublestar.Glob(fsys, pattern)
 		if err != nil {
@@ -213,7 +217,7 @@ func filesFromArgs(args []string) ([]string, error) {
 			return nil, fmt.Errorf("%s does not match with any existing file", arg)
 		}
 		for _, match := range matches {
-			abs, err := filepath.Abs(filepath.Join(basepath, match))
+			abs, err := filepath.Abs(filepath.Join(basepath, filepath.FromSlash(match)))
 			if err != nil {
 				return nil, err
 			} else if !utils.FileExists(abs) {

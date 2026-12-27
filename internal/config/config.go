@@ -24,6 +24,7 @@ var SampleConfig string
 
 type Config struct {
 	Path          string
+	FilePath      string
 	Source        string
 	Exclude       []string      `yaml:"exclude"`
 	Only          []string      `yaml:"only"`
@@ -95,6 +96,7 @@ func ParseConfigFromFile(cfgPath string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg.FilePath = cfgPath
 	cfg.Path = filepath.Dir(absCfgPath)
 	cfg.Check.Path = cfg.Path
 

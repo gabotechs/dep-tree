@@ -28,12 +28,12 @@ func ExplainCmd(cfgF func() (*config.Config, error)) *cobra.Command {
 				return errors.New("only one of --overlap-left (-l) or --overlap-right (-r) can be used at a time")
 			}
 
-			fromFiles, err := filesFromArgs([]string{args[0]})
+			fromFiles, err := filesFromArgs([]string{args[0]}, "")
 			if err != nil {
 				return err
 			}
 
-			toFiles, err := filesFromArgs([]string{args[1]})
+			toFiles, err := filesFromArgs([]string{args[1]}, "")
 			if err != nil {
 				return err
 			}
