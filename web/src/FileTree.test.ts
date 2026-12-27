@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
-import { FileLeaf, FileTree, NodeStats } from './FileTree'
+import { type FileLeaf, FileTree, type NodeStats } from './FileTree'
 
-describe("FileTree", () => {
+describe('FileTree', () => {
   it(
     'non-squash',
     {
@@ -11,9 +11,9 @@ describe("FileTree", () => {
         ['foo', 'baz', 'c.ts'],
         ['foo', 'd.ts'],
         ['a', 'b', 'c', 'd', 'e.ts'],
-        ['f.ts']
+        ['f.ts'],
       ],
-      squash: false
+      squash: false,
     },
     {
       render: `\
@@ -31,14 +31,7 @@ __dep_tree_root__
    c.ts -> 2
   d.ts -> 3
  f.ts -> 5`,
-      parents: [
-        ['a', 'b', 'c', 'd'],
-        ['foo', 'bar'],
-        ['foo', 'bar'],
-        ['foo', 'baz'],
-        ['foo'],
-        []
-      ],
+      parents: [['a', 'b', 'c', 'd'], ['foo', 'bar'], ['foo', 'bar'], ['foo', 'baz'], ['foo'], []],
       parentStats: [
         { kind: 'tree', depth: 4, total: 1, index: 0 },
         { kind: 'tree', depth: 2, total: 2, index: 0 },
@@ -47,8 +40,8 @@ __dep_tree_root__
         { kind: 'tree', depth: 1, total: 2, index: 1 },
         { kind: 'tree', depth: 0, total: 1, index: 0 },
       ],
-      leafs: [4, 0, 1, 2, 3, 5]
-    }
+      leafs: [4, 0, 1, 2, 3, 5],
+    },
   )
 
   it(
@@ -61,9 +54,9 @@ __dep_tree_root__
         ['foo', 'baz', 'c.ts'],
         ['foo', 'd.ts'],
         ['f.ts'],
-        ['foo', 'bar', 'a', 'b', 'g.ts']
+        ['foo', 'bar', 'a', 'b', 'g.ts'],
       ],
-      squash: true
+      squash: true,
     },
     {
       render: `\
@@ -98,19 +91,19 @@ __dep_tree_root__
         { kind: 'tree', depth: 1, total: 2, index: 1 },
         { kind: 'tree', depth: 0, total: 1, index: 0 },
       ],
-      leafs: [0, 6, 1, 2, 3, 4, 5]
-    }
+      leafs: [0, 6, 1, 2, 3, 4, 5],
+    },
   )
 })
 
-function it (
+function it(
   name: string,
-  input: { nodes: string[][], squash: boolean },
-  expected: { render: string, parents: string[][], parentStats: NodeStats[], leafs: number[] }
+  input: { nodes: string[][]; squash: boolean },
+  expected: { render: string; parents: string[][]; parentStats: NodeStats[]; leafs: number[] },
 ): void {
   let id = 0
 
-  function newNode (pathBuf: string[]): FileLeaf {
+  function newNode(pathBuf: string[]): FileLeaf {
     return { pathBuf, id: id++ }
   }
 
@@ -144,23 +137,32 @@ function it (
     expect(stats).to.deep.equal(expected.parentStats)
 
     // check the leafs
-    expect([...fileTree.iterLeafs()].map(_ => _.id)).to.deep.equal(expected.leafs)
+    expect([...fileTree.iterLeafs()].map((_) => _.id)).to.deep.equal(expected.leafs)
   })
 }
 
-function ensureChildrenParents (tree: FileTree): void {
+function ensureChildrenParents(tree: FileTree): void {
   for (const [name, child] of tree.subTrees.entries()) {
-    if (child.__parent !== tree) throw new Error(`${name} is a child of ${tree.name}, but ${name}'s parent is ${child.__parent?.name}`)
+    if (child.__parent !== tree)
+      throw new Error(
+        `${name} is a child of ${tree.name}, but ${name}'s parent is ${child.__parent?.name}`,
+      )
     ensureChildrenParents(child)
   }
   for (const [name, child] of tree.leafs.entries()) {
-    if (child.__parent !== tree) throw new Error(`${name} is a child of ${tree.name}, but ${name}'s parent is ${child.__parent?.name}`)
+    if (child.__parent !== tree)
+      throw new Error(
+        `${name} is a child of ${tree.name}, but ${name}'s parent is ${child.__parent?.name}`,
+      )
   }
 }
 
-function ensureFolderNamesMatchKeys (tree: FileTree): void {
+function ensureFolderNamesMatchKeys(tree: FileTree): void {
   for (const [name, child] of tree.subTrees.entries()) {
-    if (child.name !== name) throw new Error(`sub-tree ${tree.name} has a child named ${child.name} under the key ${name}. They key should match the child's name`)
+    if (child.name !== name)
+      throw new Error(
+        `sub-tree ${tree.name} has a child named ${child.name} under the key ${name}. They key should match the child's name`,
+      )
     ensureFolderNamesMatchKeys(child)
   }
 }

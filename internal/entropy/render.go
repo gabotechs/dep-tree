@@ -15,8 +15,9 @@ import (
 //go:embed generated/index.html
 var index []byte
 
-const ToReplace = `"__INLINE_DATA",{}`
-const ReplacePrefix = `"__INLINE_DATA",`
+const ToReplace = `<script id="__dep_tree_data__" type="application/json">{}</script>`
+const ReplacePrefix = `<script id="__dep_tree_data__" type="application/json">`
+const ReplaceSuffix = `</script>`
 
 type RenderConfig struct {
 	NoOpen        bool
@@ -35,8 +36,11 @@ func Render(files []string, parser graph.NodeParser[*language.FileInfo], cfg Ren
 	if err != nil {
 		return err
 	}
-	// os.WriteFile("web/src/testData.json", marshaled, os.ModePerm)
-	rendered := bytes.ReplaceAll(index, []byte(ToReplace), append([]byte(ReplacePrefix), marshaled...))
+	replacement := make([]byte, 0, len(ReplacePrefix)+len(marshaled)+len(ReplaceSuffix))
+	replacement = append(replacement, ReplacePrefix...)
+	replacement = append(replacement, marshaled...)
+	replacement = append(replacement, ReplaceSuffix...)
+	rendered := bytes.ReplaceAll(index, []byte(ToReplace), replacement)
 	var temp string
 	if cfg.RenderPath != "" {
 		temp = cfg.RenderPath

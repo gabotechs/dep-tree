@@ -13,12 +13,12 @@ export interface NodeStats {
   /**
    * The depth in the tree at which this node is located.
    */
-  depth: number,
+  depth: number
   /**
    * The index of the node among the nodes of the same kind that
    * share the same parent as the current node.
    */
-  index: number,
+  index: number
   /**
    * The total amount of nodes of the same kind that share the
    * same parent as the current node.
@@ -33,21 +33,21 @@ export class FileTree<T = object> {
   __data?: T
   __parent?: FileTree<T>
   __index?: number
-  subTrees: Map<string, FileTree<T>> = new Map();
-  leafs: Map<string, FileLeaf<T>> = new Map();
+  subTrees: Map<string, FileTree<T>> = new Map()
+  leafs: Map<string, FileLeaf<T>> = new Map()
 
-  protected constructor (name: string) {
-    this.name = name;
+  protected constructor(name: string) {
+    this.name = name
   }
 
-  static root<T = object> (): FileTree<T> {
-    return new FileTree<T>(this.ROOT_NAME)
+  static root<T = object>(): FileTree<T> {
+    return new FileTree<T>(FileTree.ROOT_NAME)
   }
 
   /**
    * Pushes a node into the tree based on its path buffer.
    */
-  pushNode (node: FileLeaf<T>, i = 0) {
+  pushNode(node: FileLeaf<T>, i = 0) {
     if (i >= node.pathBuf.length) return
 
     const tree = this.subTrees.get(node.pathBuf[i])
@@ -56,7 +56,9 @@ export class FileTree<T = object> {
       tree.pushNode(node, i + 1)
     } else if (tree !== undefined) {
       // Already a `T` node in this location, which was supposed to be a leaf.
-      throw new Error(`Cannot push node ${node.id} with pathBuf ${node.pathBuf} into the tree, there's already a leaf node at ${node.pathBuf.slice(0, i)}`)
+      throw new Error(
+        `Cannot push node ${node.id} with pathBuf ${node.pathBuf} into the tree, there's already a leaf node at ${node.pathBuf.slice(0, i)}`,
+      )
     } else if (i === node.pathBuf.length - 1) {
       // Exhausted all pathBuf elements, so add a leaf node.
       node.__parent = this
@@ -87,11 +89,11 @@ export class FileTree<T = object> {
    *  d.ts
    *  e.ts
    */
-  squash (): void {
+  squash(): void {
     if (this.subTrees.size === 1 && this.leafs.size === 0) {
       const child = [...this.subTrees.values()][0]
       const oldName = this.name
-      this.name += '/' + child.name
+      this.name += `/${child.name}`
       this.subTrees = child.subTrees
       this.leafs = child.leafs
       this.__parent?.subTrees.delete(oldName)
@@ -117,7 +119,7 @@ export class FileTree<T = object> {
   order() {
     const subTrees = [...this.subTrees.entries()]
     this.subTrees.clear()
-    subTrees.sort(([a], [b]) => a > b ? 1 : -1)
+    subTrees.sort(([a], [b]) => (a > b ? 1 : -1))
     let i = 0
     for (const [k, v] of subTrees) {
       v.__index = i
@@ -128,7 +130,7 @@ export class FileTree<T = object> {
 
     const leafs = [...this.leafs.entries()]
     this.leafs.clear()
-    leafs.sort(([a], [b]) => a > b ? 1 : -1)
+    leafs.sort(([a], [b]) => (a > b ? 1 : -1))
     i = 0
     for (const [k, v] of leafs) {
       v.__index = i
@@ -140,9 +142,11 @@ export class FileTree<T = object> {
   /**
    * Retrieves the parent {@link FileTree} of a leaf node.
    */
-  static parentTree<T> (leaf: FileLeaf<T>): FileTree<T> {
+  static parentTree<T>(leaf: FileLeaf<T>): FileTree<T> {
     if (leaf.__parent === undefined) {
-      throw new Error(`Node ${leaf.id} with pathBuf ${leaf.pathBuf} does not have a parent, maybe it was never added to the FileTree?`)
+      throw new Error(
+        `Node ${leaf.id} with pathBuf ${leaf.pathBuf} does not have a parent, maybe it was never added to the FileTree?`,
+      )
     }
     return leaf.__parent
   }
@@ -159,10 +163,10 @@ export class FileTree<T = object> {
    *
    * ['a', 'b', 'c']
    */
-  static parentFolders<T> (node: FileLeaf<T>): string[] {
+  static parentFolders<T>(node: FileLeaf<T>): string[] {
     const parents: string[] = []
     let curr = node.__parent
-    while (curr !== undefined && curr.name !== this.ROOT_NAME) {
+    while (curr !== undefined && curr.name !== FileTree.ROOT_NAME) {
       parents.push(curr.name)
       curr = curr.__parent
     }
@@ -174,7 +178,7 @@ export class FileTree<T = object> {
    * Return some stats about the position of the node in the graph, see {@link NodeStats}
    * @param node
    */
-  static stats<T> (node: FileLeaf<T> | FileTree<T>): NodeStats {
+  static stats<T>(node: FileLeaf<T> | FileTree<T>): NodeStats {
     let depth = 0
     let parent = node.__parent
     while (parent !== undefined) {
@@ -187,20 +191,20 @@ export class FileTree<T = object> {
       depth,
       // NOTE: if node.__index and node.__parent are undefined, then `node` is the root node
       index: node.__index ?? 0,
-      total: node.__parent?.subTrees.size ?? 1
+      total: node.__parent?.subTrees.size ?? 1,
     }
   }
 
-  stats (): NodeStats {
+  stats(): NodeStats {
     return FileTree.stats(this)
   }
 
   /**
    * Iterates all the leaf nodes.
    */
-  * iterLeafs (): Generator<FileLeaf<T>> {
+  *iterLeafs(): Generator<FileLeaf<T>> {
     for (const tree of this.subTrees.values()) {
-      yield * tree.iterLeafs()
+      yield* tree.iterLeafs()
     }
     for (const leaf of this.leafs.values()) {
       yield leaf
@@ -210,16 +214,14 @@ export class FileTree<T = object> {
   /**
    * Renders the tree in a human-readable format.
    */
-  render (
-    {
-      renderTree = () => '',
-      renderLeaf = leaf => ` -> ${leaf.id}`
-    }: {
-      renderLeaf?: (leaf: FileLeaf<T>) => string,
-      renderTree?: (tree: FileTree<T>) => string,
-    } = {}
-  ): string {
-    function render (node: FileTree<T>, indent: number): string[] {
+  render({
+    renderTree = () => '',
+    renderLeaf = (leaf) => ` -> ${leaf.id}`,
+  }: {
+    renderLeaf?: (leaf: FileLeaf<T>) => string
+    renderTree?: (tree: FileTree<T>) => string
+  } = {}): string {
+    function render(node: FileTree<T>, indent: number): string[] {
       let line = `${' '.repeat(indent)}${node.name}`
       line += renderTree(node)
       const lines = [line]
@@ -238,7 +240,7 @@ export class FileTree<T = object> {
     return render(this, 0).join('\n')
   }
 
-  toString (): string {
+  toString(): string {
     return this.render()
   }
 }
