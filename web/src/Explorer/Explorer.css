@@ -3,25 +3,11 @@
     left: 0%;
     opacity: 0;
   }
-  45% {
+  50% {
     opacity: 1;
   }
   100% {
     left: calc(100% - 6px);
-    opacity: 0;
-  }
-}
-
-@keyframes flowIn {
-  0% {
-    left: calc(100% - 6px);
-    opacity: 0;
-  }
-  45% {
-    opacity: 1;
-  }
-  100% {
-    left: 0%;
     opacity: 0;
   }
 }
@@ -31,5 +17,5 @@
 }
 
 .animate-flow-in {
-  animation: flowIn 900ms ease-in-out infinite;
+  animation: flowOut 900ms ease-in-out infinite reverse;
 }

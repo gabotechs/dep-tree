@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build --outDir ../internal/entropy/generated",
+    "build": "tsc && tsc -p e2e/tsconfig.json && vite build --outDir ../internal/entropy/generated",
     "lint": "biome check",
     "format": "biome check --write",
     "test": "vitest --run src",

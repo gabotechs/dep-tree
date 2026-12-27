@@ -50,6 +50,7 @@ function getInlineData(): Graph {
 
 const CANVAS_BG = '#000003'
 const ZOOM_FIT_DURATION_MS = 400
+const DRAG_THRESHOLD_PX = 6
 const EMPTY_NODES = new Set<XNode>()
 const EMPTY_LINKS = new Set<XLink>()
 
@@ -70,12 +71,14 @@ function createCleanCSS2DRenderer(): CSS2DRenderer {
     },
     camera: unknown,
   ) => {
-    const active = new Set<HTMLElement>()
-    scene.traverseVisible((obj) => {
-      if (obj.isCSS2DObject && obj.element) active.add(obj.element)
-    })
-    for (const child of [...renderer.domElement.children]) {
-      if (!active.has(child as HTMLElement)) child.remove()
+    if (renderer.domElement.children.length > 0) {
+      const active = new Set<HTMLElement>()
+      scene.traverseVisible((obj) => {
+        if (obj.isCSS2DObject && obj.element) active.add(obj.element)
+      })
+      for (const child of [...renderer.domElement.children]) {
+        if (!active.has(child as HTMLElement)) child.remove()
+      }
     }
     origRender(scene, camera)
   }
@@ -97,6 +100,7 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
   const graphRef = useRef<
     ForceGraphMethods<NodeObject<XNode>, LinkObject<XNode, XLink>> | undefined
   >(undefined)
+  const graphContainerRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const lastBackgroundClick = useRef(0)
 
@@ -119,14 +123,6 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
     },
     [],
   )
-
-  const resetSettings = useCallback(() => {
-    setSettings(DEFAULT_SETTINGS)
-  }, [])
-
-  const reheatSimulation = useCallback(() => {
-    graphRef.current?.d3ReheatSimulation()
-  }, [])
 
   const zoomToFit = useCallback(() => {
     graphRef.current?.zoomToFit(ZOOM_FIT_DURATION_MS, 48)
@@ -153,22 +149,16 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
     [settings.defaultDistance],
   )
 
-  const selectNode = useCallback((node?: XNode) => {
-    setSelectedNode((prev) => (node && prev?.id === node.id ? undefined : node))
-    if (node !== undefined) {
-      setIsSettingsOpen(false)
-    }
-  }, [])
-
   const handleNodeClick = useCallback(
     (node: XNode) => {
       const isDeselecting = selectedNode?.id === node.id
-      selectNode(node)
+      setSelectedNode(isDeselecting ? undefined : node)
+      setIsSettingsOpen(false)
       if (!isDeselecting) {
         centerOnNode(node)
       }
     },
-    [selectedNode, selectNode, centerOnNode],
+    [selectedNode, centerOnNode],
   )
 
   const handleResetIgnored = useCallback(() => {
@@ -307,6 +297,50 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
     updateForced,
   ])
 
+  // Suppress sub-threshold pointer jitter while pressed so slight mouse movement
+  // during a click doesn't trigger DragControls or swallow onNodeClick/onBackgroundClick.
+  useEffect(() => {
+    const container = graphContainerRef.current
+    if (!container) return
+
+    let downPos: { x: number; y: number } | null = null
+    let dragExceeded = false
+
+    const handlePointerDown = (e: PointerEvent) => {
+      downPos = { x: e.clientX, y: e.clientY }
+      dragExceeded = false
+    }
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (!downPos || dragExceeded) return
+      if (e.buttons === 0) {
+        downPos = null
+        return
+      }
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) < DRAG_THRESHOLD_PX) {
+        e.stopPropagation()
+      } else {
+        dragExceeded = true
+      }
+    }
+
+    const reset = () => {
+      downPos = null
+      dragExceeded = false
+    }
+
+    container.addEventListener('pointerdown', handlePointerDown, true)
+    container.addEventListener('pointermove', handlePointerMove, true)
+    window.addEventListener('pointerup', reset, true)
+    window.addEventListener('pointercancel', reset, true)
+    return () => {
+      container.removeEventListener('pointerdown', handlePointerDown, true)
+      container.removeEventListener('pointermove', handlePointerMove, true)
+      window.removeEventListener('pointerup', reset, true)
+      window.removeEventListener('pointercancel', reset, true)
+    }
+  }, [])
+
   // Initial camera fit once simulation settles slightly
   useEffect(() => {
     const timer = setTimeout(zoomToFit, 900)
@@ -367,6 +401,23 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
     ],
   )
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new callback identity forces three-forcegraph to refresh links after in-place link.ignore mutations
+  const isHighlightedLink = useCallback(
+    (link: XLink) =>
+      !link.ignore && (highlightLinks.has(link) || (link.isCyclic && settings.highlightCycles)),
+    [highlightLinks, settings.highlightCycles, updateForced],
+  )
+
+  const linkWidth = useCallback(
+    (link: XLink) => (isHighlightedLink(link) ? settings.linkHighlightWidth : settings.linkWidth),
+    [isHighlightedLink, settings.linkHighlightWidth, settings.linkWidth],
+  )
+
+  const linkDirectionalParticles = useCallback(
+    (link: XLink) => (isHighlightedLink(link) ? 2 : 0),
+    [isHighlightedLink],
+  )
+
   const nodeThreeObject = useCallback(
     (node: XNode) => {
       if (!settings.showLabels || !highlightNodes.has(node) || !isRealFileNode(node)) {
@@ -424,41 +475,35 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
 
   return (
     <>
-      <ForceGraph
-        ref={graphRef}
-        extraRenderers={extraRenderers}
-        graphData={xGraph}
-        backgroundColor={CANVAS_BG}
-        showNavInfo={false}
-        nodeResolution={settings.nodeResolution}
-        onBackgroundClick={handleBackgroundClick}
-        nodeLabel={renderNodeTooltip}
-        nodeThreeObject={nodeThreeObject}
-        nodeThreeObjectExtend={true}
-        nodeVal={'size' satisfies keyof XNode}
-        nodeVisibility={isRealFileNode}
-        nodeColor={colorNode}
-        nodeOpacity={1}
-        onNodeClick={handleNodeClick}
-        linkDirectionalArrowLength={4}
-        linkDirectionalArrowRelPos={1}
-        linkColor={colorLink}
-        linkDirectionalArrowColor={colorLink}
-        linkSource={'from' satisfies keyof XLink}
-        linkTarget={'to' satisfies keyof XLink}
-        linkVisibility={isRealFileLink}
-        linkWidth={(link) =>
-          !link.ignore && (highlightLinks.has(link) || (link.isCyclic && settings.highlightCycles))
-            ? settings.linkHighlightWidth
-            : settings.linkWidth
-        }
-        linkDirectionalParticles={(link) =>
-          !link.ignore && (highlightLinks.has(link) || (link.isCyclic && settings.highlightCycles))
-            ? 2
-            : 0
-        }
-        linkDirectionalParticleWidth={settings.linkHighlightWidth}
-      />
+      <div ref={graphContainerRef} className="w-full h-full">
+        <ForceGraph
+          ref={graphRef}
+          extraRenderers={extraRenderers}
+          graphData={xGraph}
+          backgroundColor={CANVAS_BG}
+          showNavInfo={false}
+          nodeResolution={settings.nodeResolution}
+          onBackgroundClick={handleBackgroundClick}
+          nodeLabel={renderNodeTooltip}
+          nodeThreeObject={nodeThreeObject}
+          nodeThreeObjectExtend={true}
+          nodeVal={'size' satisfies keyof XNode}
+          nodeVisibility={isRealFileNode}
+          nodeColor={colorNode}
+          nodeOpacity={1}
+          onNodeClick={handleNodeClick}
+          linkDirectionalArrowLength={4}
+          linkDirectionalArrowRelPos={1}
+          linkColor={colorLink}
+          linkDirectionalArrowColor={colorLink}
+          linkSource={'from' satisfies keyof XLink}
+          linkTarget={'to' satisfies keyof XLink}
+          linkVisibility={isRealFileLink}
+          linkWidth={linkWidth}
+          linkDirectionalParticles={linkDirectionalParticles}
+          linkDirectionalParticleWidth={settings.linkHighlightWidth}
+        />
+      </div>
 
       <Explorer
         fileTree={fileTree}
@@ -493,8 +538,8 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
           settings={settings}
           modifiedCount={modifiedSettingsCount}
           onChange={updateSetting}
-          onReset={resetSettings}
-          onReheat={reheatSimulation}
+          onReset={() => setSettings(DEFAULT_SETTINGS)}
+          onReheat={() => graphRef.current?.d3ReheatSimulation()}
           onClose={() => setIsSettingsOpen(false)}
         />
       ) : (

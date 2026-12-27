@@ -7,73 +7,41 @@ import {
   searchFileNodes,
   setNodesIgnored,
 } from './graphHelpers.ts'
-import type { Graph } from './types.ts'
+import type { Graph, Node } from './types.ts'
 import { buildXGraph, type XNode } from './XGraph.ts'
+
+function makeNode(
+  id: number,
+  fileName: string,
+  dir: string,
+  loc: number,
+  extra?: Partial<Node>,
+): Node {
+  const dirName = dir ? `${dir}/` : './'
+  const pathBuf = dir ? ['repo', dir, fileName] : ['repo', fileName]
+  return {
+    id,
+    isEntrypoint: false,
+    fileName,
+    pathBuf,
+    group: dir || 'main',
+    dirName,
+    loc,
+    size: 2,
+    ...extra,
+  }
+}
 
 function sampleGraph(): Graph {
   return {
     enableGui: false,
     nodes: [
-      {
-        id: 1,
-        isEntrypoint: true,
-        fileName: 'main.go',
-        pathBuf: ['repo', 'main.go'],
-        group: 'main',
-        dirName: './',
-        loc: 20,
-        size: 2,
-      },
-      {
-        id: 2,
-        isEntrypoint: false,
-        fileName: 'server.go',
-        pathBuf: ['repo', 'cmd', 'server.go'],
-        group: 'cmd',
-        dirName: 'cmd/',
-        loc: 150,
-        size: 8,
-      },
-      {
-        id: 3,
-        isEntrypoint: false,
-        fileName: 'router.go',
-        pathBuf: ['repo', 'cmd', 'router.go'],
-        group: 'cmd',
-        dirName: 'cmd/',
-        loc: 80,
-        size: 5,
-      },
-      {
-        id: 4,
-        isEntrypoint: false,
-        fileName: 'helpers.ts',
-        pathBuf: ['repo', 'web', 'helpers.ts'],
-        group: 'web',
-        dirName: 'web/',
-        loc: 45,
-        size: 3,
-      },
-      {
-        id: 5,
-        isEntrypoint: false,
-        fileName: 'cmd_utils.go',
-        pathBuf: ['repo', 'internal', 'cmd_utils.go'],
-        group: 'internal',
-        dirName: 'internal/',
-        loc: 30,
-        size: 2,
-      },
-      {
-        id: 6,
-        isEntrypoint: false,
-        fileName: 'my_cmd.go',
-        pathBuf: ['repo', 'internal', 'my_cmd.go'],
-        group: 'internal',
-        dirName: 'internal/',
-        loc: 25,
-        size: 2,
-      },
+      makeNode(1, 'main.go', '', 20, { isEntrypoint: true }),
+      makeNode(2, 'server.go', 'cmd', 150, { size: 8 }),
+      makeNode(3, 'router.go', 'cmd', 80, { size: 5 }),
+      makeNode(4, 'helpers.ts', 'web', 45, { size: 3 }),
+      makeNode(5, 'cmd_utils.go', 'internal', 30),
+      makeNode(6, 'my_cmd.go', 'internal', 25),
     ],
     links: [
       { from: 1, to: 2, isCyclic: false },
