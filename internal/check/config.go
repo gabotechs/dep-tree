@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/gabotechs/dep-tree/internal/utils"
 )
 
 type Config struct {
@@ -99,6 +101,43 @@ func (c *Config) expandAliases() error {
 			}
 		}
 		c.BlackList[k] = newV
+	}
+
+	return nil
+}
+
+func (c *Config) ValidatePatterns() error {
+	for _, name := range slices.Sorted(maps.Keys(c.Aliases)) {
+		for _, pattern := range c.Aliases[name] {
+			if !utils.ValidateGlobstar(pattern) {
+				return fmt.Errorf("alias '%s' pattern '%s' is not correctly formatted", name, pattern)
+			}
+		}
+	}
+
+	for _, k := range slices.Sorted(maps.Keys(c.WhiteList)) {
+		if _, isAlias := c.Aliases[k]; !isAlias && !utils.ValidateGlobstar(k) {
+			return fmt.Errorf("allow key pattern '%s' is not correctly formatted", k)
+		}
+		for _, dest := range c.WhiteList[k].To {
+			if !utils.ValidateGlobstar(dest) {
+				return fmt.Errorf("allow pattern '%s' for '%s' is not correctly formatted", dest, k)
+			}
+		}
+	}
+
+	for _, k := range slices.Sorted(maps.Keys(c.BlackList)) {
+		if _, isAlias := c.Aliases[k]; !isAlias && !utils.ValidateGlobstar(k) {
+			return fmt.Errorf("deny key pattern '%s' is not correctly formatted", k)
+		}
+		for _, entry := range c.BlackList[k] {
+			if entry.To == "" {
+				return fmt.Errorf("deny rule for '%s' has an empty 'to' pattern", k)
+			}
+			if !utils.ValidateGlobstar(entry.To) {
+				return fmt.Errorf("deny pattern '%s' for '%s' is not correctly formatted", entry.To, k)
+			}
+		}
 	}
 
 	return nil

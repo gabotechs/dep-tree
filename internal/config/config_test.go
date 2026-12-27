@@ -158,3 +158,74 @@ func TestParseConfig_CircularAlias(t *testing.T) {
 	_, err := ParseConfigFromFile(cfgPath)
 	require.ErrorContains(t, err, "circular alias reference: a -> b -> a")
 }
+
+func TestConfig_ValidatePatterns(t *testing.T) {
+	tests := []struct {
+		Name     string
+		YAML     string
+		Expected string
+	}{
+		{
+			Name:     "valid config",
+			YAML:     "exclude:\n  - 'dist/**'\ncheck:\n  aliases:\n    common:\n      - 'src/common/**'\n  allow:\n    common:\n      - 'src/common/**'\n  deny:\n    'src/app/**':\n      - 'src/secret/**'\n",
+			Expected: "",
+		},
+		{
+			Name:     "invalid exclude pattern",
+			YAML:     "exclude:\n  - 'src/[unclosed/**'\n",
+			Expected: "exclude pattern",
+		},
+		{
+			Name:     "invalid only pattern",
+			YAML:     "only:\n  - 'src/[unclosed/**'\n",
+			Expected: "only pattern",
+		},
+		{
+			Name:     "invalid alias pattern",
+			YAML:     "check:\n  aliases:\n    bad:\n      - 'src/[unclosed/**'\n",
+			Expected: "alias 'bad' pattern",
+		},
+		{
+			Name:     "invalid allow key pattern",
+			YAML:     "check:\n  allow:\n    'src/[unclosed/**':\n      - 'src/**'\n",
+			Expected: "allow key pattern",
+		},
+		{
+			Name:     "invalid allow target pattern",
+			YAML:     "check:\n  allow:\n    'src/**':\n      - 'src/[unclosed/**'\n",
+			Expected: "allow pattern",
+		},
+		{
+			Name:     "invalid deny key pattern",
+			YAML:     "check:\n  deny:\n    'src/[unclosed/**':\n      - 'src/**'\n",
+			Expected: "deny key pattern",
+		},
+		{
+			Name:     "invalid deny target pattern",
+			YAML:     "check:\n  deny:\n    'src/**':\n      - 'src/[unclosed/**'\n",
+			Expected: "deny pattern",
+		},
+		{
+			Name:     "empty deny target",
+			YAML:     "check:\n  deny:\n    'src/**':\n      - reason: forgot to field\n",
+			Expected: "empty 'to' pattern",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.Name, func(t *testing.T) {
+			cfgPath := filepath.Join(t.TempDir(), ".dep-tree.yml")
+			require.NoError(t, os.WriteFile(cfgPath, []byte(tt.YAML), 0o600))
+
+			cfg, err := ParseConfigFromFile(cfgPath)
+			require.NoError(t, err)
+
+			err = cfg.ValidatePatterns()
+			if tt.Expected == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tt.Expected)
+			}
+		})
+	}
+}
