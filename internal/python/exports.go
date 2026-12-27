@@ -23,12 +23,7 @@ func (l *Language) handleFromImportForExport(imp *python_grammar.FromImport, fil
 			Alias:    name.Alias,
 		})
 	}
-	switch {
-	case resolved == nil:
-	case resolved.Directory != nil:
-	case resolved.InitModule != nil:
-		// nothing.
-	case resolved.File != nil:
+	if resolved != nil && resolved.File != nil {
 		entry.AbsPath = resolved.File.Path
 	}
 
@@ -46,15 +41,20 @@ func (l *Language) ParseExports(file *language.FileInfo) (*language.ExportsResul
 		case stmt == nil:
 			continue
 		case stmt.Import != nil && !stmt.Import.Indented && !l.cfg.IgnoreFromImportsAsExports:
-			exports = append(exports, language.ExportEntry{
-				Symbols: []language.ExportSymbol{
-					{
-						Original: stmt.Import.Path[len(stmt.Import.Path)-1],
-						Alias:    stmt.Import.Alias,
+			for _, target := range stmt.Import.AllTargets() {
+				if len(target.Path) == 0 {
+					continue
+				}
+				exports = append(exports, language.ExportEntry{
+					Symbols: []language.ExportSymbol{
+						{
+							Original: target.Path[len(target.Path)-1],
+							Alias:    target.Alias,
+						},
 					},
-				},
-				AbsPath: file.AbsPath,
-			})
+					AbsPath: file.AbsPath,
+				})
+			}
 		case stmt.FromImport != nil && !stmt.FromImport.Indented && !l.cfg.IgnoreFromImportsAsExports:
 			newExports, err := l.handleFromImportForExport(stmt.FromImport, file.AbsPath)
 			if err != nil {
@@ -84,6 +84,11 @@ func (l *Language) ParseExports(file *language.FileInfo) (*language.ExportsResul
 		case stmt.VariableTyping != nil:
 			exports = append(exports, language.ExportEntry{
 				Symbols: []language.ExportSymbol{{Original: stmt.VariableTyping.Name}},
+				AbsPath: file.AbsPath,
+			})
+		case stmt.TypeAlias != nil:
+			exports = append(exports, language.ExportEntry{
+				Symbols: []language.ExportSymbol{{Original: stmt.TypeAlias.Name}},
 				AbsPath: file.AbsPath,
 			})
 		case stmt.Function != nil:

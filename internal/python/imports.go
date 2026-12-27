@@ -8,34 +8,34 @@ import (
 	"github.com/gabotechs/dep-tree/internal/python/python_grammar"
 )
 
-// handleImport Handles an `import` statement, e.g. `import foo`
+// handleImport handles an `import` statement, e.g. `import foo` or `import foo, bar.baz as b`.
 func (l *Language) handleImport(imp *python_grammar.Import, currDir string) []language.ImportEntry {
 	if l.cfg.ExcludeConditionalImports && imp.Indented {
 		return nil
 	}
-	resolved := l.ResolveAbsolute(imp.Path[0:], currDir)
-	if resolved == nil {
-		return nil
-	}
-	switch {
-	// `import my_file` -> all names from my_file.py are imported.
-	case resolved.File != nil:
-		return []language.ImportEntry{language.EmptyImport(resolved.File.Path)}
-
-	// `import my_module` -> all names from my_module/__init__.py are imported.
-	case resolved.InitModule != nil:
-		return []language.ImportEntry{language.EmptyImport(resolved.InitModule.Path)}
-
-	// `import my_dir` -> all python files inside dir my_dir/*.py are imported, but no specific name.
-	case resolved.Directory != nil && !l.cfg.IgnoreDirectoryImports:
-		imports := make([]language.ImportEntry, len(resolved.Directory.PythonFiles))
-		for i, pythonFile := range resolved.Directory.PythonFiles {
-			imports[i] = language.EmptyImport(pythonFile)
+	var imports []language.ImportEntry
+	for _, target := range imp.AllTargets() {
+		resolved := l.ResolveAbsolute(target.Path, currDir)
+		if resolved == nil {
+			continue
 		}
-		return imports
-	}
+		switch {
+		// `import my_file` -> all names from my_file.py are imported.
+		case resolved.File != nil:
+			imports = append(imports, language.EmptyImport(resolved.File.Path))
 
-	return nil
+		// `import my_module` -> all names from my_module/__init__.py are imported.
+		case resolved.InitModule != nil:
+			imports = append(imports, language.EmptyImport(resolved.InitModule.Path))
+
+		// `import my_dir` -> all python files inside dir my_dir/*.py are imported, but no specific name.
+		case resolved.Directory != nil && !l.cfg.IgnoreDirectoryImports:
+			for _, pythonFile := range resolved.Directory.PythonFiles {
+				imports = append(imports, language.EmptyImport(pythonFile))
+			}
+		}
+	}
+	return imports
 }
 
 // handleFromImportAll handles a `from X import *` statement, e.g. `from foo import *`
@@ -56,30 +56,32 @@ func handleFromImportAll(resolved *ResolveResult) []language.ImportEntry {
 	return nil
 }
 
-// handleFromImportNames handles a `from X import a,b,c` statement, e.g. `from foo import bar, baz`
-func handleFromImportNames(resolved *ResolveResult, names []string) ([]language.ImportEntry, error) {
+func resolveChildModule(availableFiles map[string]string, dir, name string) string {
+	if pythonFile, ok := availableFiles[name]; ok {
+		return pythonFile
+	}
+	return findInitFile(filepath.Join(dir, name))
+}
+
+// handleFromImportNames handles a `from X import a, b, c` statement, e.g. `from foo import bar, baz`
+func handleFromImportNames(resolved *ResolveResult, names []string) ([]language.ImportEntry, []error) {
 	switch {
 	// `from my_file import foo, bar` -> names foo and bar from my_file.py are imported.
 	case resolved.File != nil:
 		return []language.ImportEntry{language.SymbolsImport(names, resolved.File.Path)}, nil
 
-	// `from my_module import foo, bar` -> names foo and bar from the my_module/__init__.py file are imported.
-	// It might happen that some of those names are actually Python files (e.g. my_module/foo.py).
-	// TODO: If a name first matches a Python file then assume that the file is being imported, otherwise,
-	//  it must be imported from my_module/__init__.py. This is wrong, but here we do not have any info about
-	//  what names are exported from my_module/__init__.py, so the best we can do is just first try to check
-	//  for existing Python files.
+	// `from my_module import foo, bar` -> names may be submodules (foo.py or foo/__init__.py)
+	// or symbols exported by my_module/__init__.py.
 	case resolved.InitModule != nil:
-		availableFiles := resolved.InitModule.fileMap()
+		availableFiles := buildFileMap(resolved.InitModule.PythonFiles)
+		pkgDir := filepath.Dir(resolved.InitModule.Path)
 
 		var imports []language.ImportEntry
 		var namesFromInit []string
 		for _, name := range names {
-			if pythonFile, ok := availableFiles[name]; ok {
-				// Imported a specific file.
-				imports = append(imports, language.EmptyImport(pythonFile))
+			if child := resolveChildModule(availableFiles, pkgDir, name); child != "" {
+				imports = append(imports, language.EmptyImport(child))
 			} else {
-				// No file named that way, it should be imported from __init__.py then.
 				namesFromInit = append(namesFromInit, name)
 			}
 		}
@@ -88,44 +90,48 @@ func handleFromImportNames(resolved *ResolveResult, names []string) ([]language.
 		}
 		return imports, nil
 
-	// `from my_folder import *` -> all the files are imported.
+	// `from my_folder import a, b` -> resolve every name against files or subpackages in the namespace directory.
 	case resolved.Directory != nil:
-		availableFiles := resolved.Directory.fileMap()
+		availableFiles := buildFileMap(resolved.Directory.PythonFiles)
+		var imports []language.ImportEntry
+		var errs []error
 		for _, name := range names {
-			if pythonFile, ok := availableFiles[name]; ok {
-				return []language.ImportEntry{language.EmptyImport(pythonFile)}, nil
+			if child := resolveChildModule(availableFiles, resolved.Directory.Path, name); child != "" {
+				imports = append(imports, language.EmptyImport(child))
 			} else {
-				return nil, fmt.Errorf(
+				errs = append(errs, fmt.Errorf(
 					"cannot import file %s.py from directory %s",
 					name,
 					resolved.Directory.Path,
-				)
+				))
 			}
 		}
+		return imports, errs
 	}
 	return nil, nil
 }
 
-func (l *Language) handleFromImport(imp *python_grammar.FromImport, currDir string) ([]language.ImportEntry, error) {
+func (l *Language) handleFromImport(imp *python_grammar.FromImport, currDir string) ([]language.ImportEntry, []error) {
 	if l.cfg.ExcludeConditionalImports && imp.Indented {
 		return nil, nil
 	}
 
 	resolved, err := l.resolveFromImportPath(imp, currDir)
-	if err != nil || resolved == nil {
-		return nil, err
+	if err != nil {
+		return nil, []error{err}
+	}
+	if resolved == nil {
+		return nil, nil
 	}
 
 	if imp.All {
 		return handleFromImportAll(resolved), nil
-	} else {
-		names := make([]string, len(imp.Names))
-		for i, name := range imp.Names {
-			names[i] = name.Name
-		}
-
-		return handleFromImportNames(resolved, names)
 	}
+	names := make([]string, len(imp.Names))
+	for i, name := range imp.Names {
+		names[i] = name.Name
+	}
+	return handleFromImportNames(resolved, names)
 }
 
 func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResult, error) {
@@ -136,15 +142,13 @@ func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResul
 	for _, stmt := range content.Statements {
 		switch {
 		case stmt == nil:
-			// Is this even possible?
+			continue
 		case stmt.Import != nil:
 			imports = append(imports, l.handleImport(stmt.Import, filepath.Dir(file.AbsPath))...)
 		case stmt.FromImport != nil:
-			newImports, err := l.handleFromImport(stmt.FromImport, filepath.Dir(file.AbsPath))
+			newImports, errs := l.handleFromImport(stmt.FromImport, filepath.Dir(file.AbsPath))
 			imports = append(imports, newImports...)
-			if err != nil {
-				errors = append(errors, err)
-			}
+			errors = append(errors, errs...)
 		}
 	}
 	return &language.ImportsResult{Imports: imports, Errors: errors}, nil
@@ -153,7 +157,6 @@ func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResul
 func (l *Language) resolveFromImportPath(imp *python_grammar.FromImport, currDir string) (*ResolveResult, error) {
 	if len(imp.Relative) > 0 {
 		return ResolveRelative(imp.Path, currDir, len(imp.Relative)-1)
-	} else {
-		return l.ResolveAbsolute(imp.Path, currDir), nil
 	}
+	return l.ResolveAbsolute(imp.Path, currDir), nil
 }

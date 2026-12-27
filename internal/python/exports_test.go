@@ -1,6 +1,7 @@
 package python
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -127,4 +128,26 @@ func TestLanguage_ParseExports(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLanguage_ParseExports_ModernSyntax(t *testing.T) {
+	root := t.TempDir()
+	filePath := filepath.Join(root, "mod.py")
+	src := `import alpha, beta.gamma as g
+type Vector[T] = list[T]
+`
+	require.NoError(t, os.WriteFile(filePath, []byte(src), 0o600))
+
+	lang, err := MakePythonLanguage(&Config{})
+	require.NoError(t, err)
+	fi, err := lang.ParseFile(filePath)
+	require.NoError(t, err)
+	res, err := lang.ParseExports(fi)
+	require.NoError(t, err)
+	require.Empty(t, res.Errors)
+	require.Equal(t, []language.ExportEntry{
+		{Symbols: []language.ExportSymbol{{Original: "alpha"}}, AbsPath: filePath},
+		{Symbols: []language.ExportSymbol{{Original: "gamma", Alias: "g"}}, AbsPath: filePath},
+		{Symbols: []language.ExportSymbol{{Original: "Vector"}}, AbsPath: filePath},
+	}, res.Exports)
 }

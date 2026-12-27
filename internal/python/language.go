@@ -3,7 +3,7 @@ package python
 import (
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 
 	"github.com/gabotechs/dep-tree/internal/language"
 	"github.com/gabotechs/dep-tree/internal/python/python_grammar"
@@ -22,19 +22,17 @@ type Language struct {
 var _ language.Language = &Language{}
 
 func MakePythonLanguage(cfg *Config) (language.Language, error) {
-	lang := Language{
-		cfg: cfg,
-	}
-	if lang.cfg == nil {
-		lang.cfg = &Config{}
+	cfgCopy := Config{}
+	if cfg != nil {
+		cfgCopy = *cfg
+		cfgCopy.PythonPath = slices.Clone(cfg.PythonPath)
 	}
 
-	// Add anything present on the PYTHONPATH.
-	pp := os.Getenv("PYTHONPATH")
-	if pp != "" {
-		lang.cfg.PythonPath = append(lang.cfg.PythonPath, strings.Split(pp, ":")...)
+	// Add anything present on PYTHONPATH using the OS-specific path list separator.
+	if pp := os.Getenv("PYTHONPATH"); pp != "" {
+		cfgCopy.PythonPath = append(cfgCopy.PythonPath, filepath.SplitList(pp)...)
 	}
-	return &lang, nil
+	return &Language{cfg: &cfgCopy}, nil
 }
 
 func (l *Language) ParseFile(id string) (*language.FileInfo, error) {
@@ -42,8 +40,10 @@ func (l *Language) ParseFile(id string) (*language.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	basePath := findClosestDirWithRootFile(filepath.Dir(id))
-	if basePath != nil {
+	dir := filepath.Dir(id)
+	if ws := findEnclosingPyWorkspace(dir); ws != nil {
+		file.RelPath, _ = filepath.Rel(ws.rootDir, id)
+	} else if basePath := findClosestDirWithRootFile(dir); basePath != nil {
 		file.RelPath, _ = filepath.Rel(basePath.AbsDir, id)
 	}
 	// NOTE: Python has no sense of packages

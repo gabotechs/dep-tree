@@ -160,6 +160,47 @@ func TestImport(t *testing.T) {
 		{
 			Name: "''' \nimport foo\n'''",
 		},
+		{
+			Name: "import foo, bar.baz as b",
+			ExpectedImports: []Import{{
+				Path:  []string{"foo"},
+				Extra: []ImportTarget{{Path: []string{"bar", "baz"}, Alias: "b"}},
+			}},
+		},
+		{
+			Name: "lazy import foo.bar as fb",
+			ExpectedImports: []Import{{
+				Lazy:  true,
+				Path:  []string{"foo", "bar"},
+				Alias: "fb",
+			}},
+		},
+		{
+			Name: "lazy from foo.bar import a, b as c",
+			ExpectedFromImports: []FromImport{{
+				Lazy:  true,
+				Path:  []string{"foo", "bar"},
+				Names: []ImportedName{{Name: "a"}, {Name: "b", Alias: "c"}},
+			}},
+		},
+		{
+			Name: "from foo import a, \\\n    b",
+			ExpectedFromImports: []FromImport{{
+				Path:  []string{"foo"},
+				Names: []ImportedName{{Name: "a"}, {Name: "b"}},
+			}},
+		},
+		{
+			Name: "from foo import(a, b)",
+			ExpectedFromImports: []FromImport{{
+				Path:  []string{"foo"},
+				Names: []ImportedName{{Name: "a"}, {Name: "b"}},
+			}},
+		},
+		{
+			Name:            `"""escaped \"\"\" import fake"""` + "\nimport real",
+			ExpectedImports: []Import{{Path: []string{"real"}}},
+		},
 	}
 
 	for _, tt := range tests {

@@ -17,6 +17,7 @@ func TestExport(t *testing.T) {
 		ExpectedVariableTypings []VariableTyping
 		ExpectedClasses         []Class
 		ExpectedFunctions       []Function
+		ExpectedTypeAliases     []TypeAlias
 	}{
 		{
 			Name:                    "foo = 1",
@@ -84,6 +85,19 @@ func TestExport(t *testing.T) {
 		{
 			Name: " class cls:",
 		},
+		{
+			Name:                "type Point = tuple[int, int]",
+			ExpectedTypeAliases: []TypeAlias{{Name: "Point"}},
+		},
+		{
+			Name:                "type Matrix[T] = list[list[T]]",
+			ExpectedTypeAliases: []TypeAlias{{Name: "Matrix"}},
+		},
+		{
+			Name:                    "x = 1   \ndef after_trailing_spaces():",
+			ExpectedVariableAssigns: []VariableAssign{{Names: []string{"x"}}},
+			ExpectedFunctions:       []Function{{Name: "after_trailing_spaces"}},
+		},
 	}
 
 	for _, tt := range tests {
@@ -106,6 +120,7 @@ func TestExport(t *testing.T) {
 			var typings []VariableTyping
 			var classes []Class
 			var functions []Function
+			var typeAliases []TypeAlias
 			for _, stmt := range parsed.Statements {
 				switch {
 				case stmt.VariableAssign != nil:
@@ -118,6 +133,8 @@ func TestExport(t *testing.T) {
 					functions = append(functions, *stmt.Function)
 				case stmt.Class != nil:
 					classes = append(classes, *stmt.Class)
+				case stmt.TypeAlias != nil:
+					typeAliases = append(typeAliases, *stmt.TypeAlias)
 				}
 			}
 
@@ -126,6 +143,7 @@ func TestExport(t *testing.T) {
 			a.Equal(tt.ExpectedVariableTypings, typings)
 			a.Equal(tt.ExpectedClasses, classes)
 			a.Equal(tt.ExpectedFunctions, functions)
+			a.Equal(tt.ExpectedTypeAliases, typeAliases)
 		})
 	}
 }

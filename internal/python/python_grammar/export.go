@@ -20,3 +20,8 @@ type Function struct {
 type Class struct {
 	Name string `(NewLine | SOF) "class" Space @Ident`
 }
+
+// TypeAlias matches PEP 695 `type Name = ...` and `type Name[T] = ...` statements.
+type TypeAlias struct {
+	Name string `(NewLine | SOF) "type" Space @Ident`
+}

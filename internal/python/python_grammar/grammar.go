@@ -17,6 +17,7 @@ type Statement struct {
 	// exports.
 	Class          *Class          `@@ |`
 	Function       *Function       `@@ |`
+	TypeAlias      *TypeAlias      `@@ |`
 	VariableTyping *VariableTyping `@@ |`
 	VariableUnpack *VariableUnpack `@@ |`
 	VariableAssign *VariableAssign `@@`
@@ -30,13 +31,12 @@ var (
 	lex = LexerWithSOF(lexer.MustSimple(
 		[]lexer.SimpleRule{
 			{"ALL", `\*`},
-			{"Ident", `[_$a-zA-Z][_$a-zA-Z0-9]*`},
-			{"MultilineString", `'''(.|\n)*?'''` + "|" + `"""(.|\n)*?"""`},
-			{"String", `'(?:\\.|[^'])*'` + "|" + `"(?:\\.|[^"])*"`},
-			// https://stackoverflow.com/questions/69184441/regular-expression-for-comments-in-python-re
-			{"Comment", `#.*`},
+			{"Ident", `[_a-zA-Z][_a-zA-Z0-9]*`},
+			{"MultilineString", `'''(?:\\[\s\S]|[\s\S])*?'''|"""(?:\\[\s\S]|[\s\S])*?"""`},
+			{"String", `'(?:\\.|[^'\n\r])*'|"(?:\\.|[^"\n\r])*"`},
+			{"Comment", `#[^\n\r]*`},
 			{"NewLine", `[\n\r]`},
-			{"Space", `\s+`},
+			{"Space", `[ \t\f\v]+`},
 			{"ANY", `.`},
 		},
 	))
