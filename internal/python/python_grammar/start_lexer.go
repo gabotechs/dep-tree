@@ -49,7 +49,6 @@ var _ lexer.Definition = (*startLexerDef)(nil)
 
 type startLexer struct {
 	startType lexer.TokenType
-	buffered  []lexer.Token
 	lexer     lexer.Lexer
 	started   bool
 }

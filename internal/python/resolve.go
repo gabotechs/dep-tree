@@ -9,35 +9,44 @@ import (
 	"github.com/gabotechs/dep-tree/internal/utils"
 )
 
-type InitModuleResult struct {
-	Path        string
-	PythonFiles []string
-}
-
-func (i *InitModuleResult) fileMap() map[string]string {
-	availableFiles := map[string]string{}
-	for _, pythonFile := range i.PythonFiles {
+func buildFileMap(pythonFiles []string) map[string]string {
+	availableFiles := make(map[string]string, len(pythonFiles))
+	for _, pythonFile := range pythonFiles {
+		fileName := filepath.Base(pythonFile)
 		for _, ext := range Extensions {
-			fileName := filepath.Base(pythonFile)
-			if strings.HasSuffix(fileName, ext) {
-				availableFiles[strings.TrimSuffix(fileName, "."+ext)] = pythonFile
+			if stem, ok := strings.CutSuffix(fileName, "."+ext); ok {
+				if _, exists := availableFiles[stem]; !exists {
+					availableFiles[stem] = pythonFile
+				}
+				break
 			}
 		}
 	}
 	return availableFiles
 }
 
-type DirectoryResult struct {
+func findInitFile(dir string) string {
+	for _, name := range []string{"__init__.py", "__init__.pyi"} {
+		candidate := filepath.Join(dir, name)
+		if utils.FileExists(candidate) {
+			abs, err := filepath.Abs(candidate)
+			if err == nil {
+				return abs
+			}
+			return candidate
+		}
+	}
+	return ""
+}
+
+type InitModuleResult struct {
 	Path        string
 	PythonFiles []string
 }
 
-func (d *DirectoryResult) fileMap() map[string]string {
-	availableFiles := map[string]string{}
-	for _, pythonFile := range d.PythonFiles {
-		availableFiles[strings.TrimSuffix(filepath.Base(pythonFile), ".py")] = pythonFile
-	}
-	return availableFiles
+type DirectoryResult struct {
+	Path        string
+	PythonFiles []string
 }
 
 type FileResult struct {
@@ -54,9 +63,13 @@ func _pythonFilesInDir(dir string) []string {
 	result, _ := os.ReadDir(dir)
 	var pythonFiles []string
 	for _, entry := range result {
+		if entry.IsDir() {
+			continue
+		}
 		for _, ext := range Extensions {
 			if strings.HasSuffix(entry.Name(), "."+ext) {
 				pythonFiles = append(pythonFiles, filepath.Join(dir, entry.Name()))
+				break
 			}
 		}
 	}
@@ -65,7 +78,7 @@ func _pythonFilesInDir(dir string) []string {
 
 var pythonFilesInDir = utils.Cached1In1Out(_pythonFilesInDir)
 
-// resolveFromSlicesAndSearchPath returns multiple valid resolved paths.
+// resolveFromSlicesAndSearchPath returns a resolved Python file, package __init__, or directory.
 func resolveFromSlicesAndSearchPath(searchPath string, slices []string) *ResolveResult {
 	fullFileOrDir := filepath.Join(append([]string{searchPath}, slices...)...)
 
@@ -83,12 +96,10 @@ func resolveFromSlicesAndSearchPath(searchPath string, slices []string) *Resolve
 	}
 
 	pythonFiles := pythonFilesInDir(fullFileOrDir)
-	// If there is an __init__.py file, we must be referring to that one.
-	initFile := filepath.Join(fullFileOrDir, "__init__.py")
-	if utils.FileExists(initFile) {
-		abs, _ := filepath.Abs(initFile)
+	// If there is an __init__.py or __init__.pyi file, we must be referring to that one.
+	if initFile := findInitFile(fullFileOrDir); initFile != "" {
 		return &ResolveResult{InitModule: &InitModuleResult{
-			Path:        abs,
+			Path:        initFile,
 			PythonFiles: pythonFiles,
 		}}
 	}
@@ -100,16 +111,17 @@ func resolveFromSlicesAndSearchPath(searchPath string, slices []string) *Resolve
 	}}
 }
 
-// ResolveRelative cannot return an empty []string, unless an error happened.
+// ResolveRelative cannot return nil unless an error happened.
 //
-// In contrary to ResolveAbsolute, this method can return an error as a relative import is
+// In contrast to ResolveAbsolute, this method can return an error as a relative import is
 // always expected to be found.
 func ResolveRelative(slices []string, dir string, stepsBack int) (*ResolveResult, error) {
-	var back []string
+	back := make([]string, 0, stepsBack+1)
+	back = append(back, dir)
 	for i := 0; i < stepsBack; i++ {
 		back = append(back, "..")
 	}
-	searchPath := filepath.Join(append([]string{dir}, back...)...)
+	searchPath := filepath.Join(back...)
 	result := resolveFromSlicesAndSearchPath(searchPath, slices)
 	if result == nil {
 		return nil, fmt.Errorf(
@@ -124,31 +136,44 @@ func ResolveRelative(slices []string, dir string, stepsBack int) (*ResolveResult
 
 var findClosestDirWithRootFile = utils.MakeCachedFindClosestDirWithRootFile([]string{
 	"pyproject.toml",
+	"uv.lock",
+	"pdm.lock",
 	"setup.py",
+	"setup.cfg",
 	"poetry.toml",
 	"poetry.lock",
+	"Pipfile",
 	"requirements.txt",
 	".pylintrc",
 	".git/index",
 })
 
-// ResolveAbsolute never fails, if nothing is found it just returns nil.
-//
-// This is fine because we assume that an un-resolved absolute import is pointing to
-// a library or something like that, so no need to take it into account.
+// ResolveAbsolute never fails; if nothing is found it returns nil (assumed third-party/stdlib).
 func (l *Language) ResolveAbsolute(slices []string, currDir string) *ResolveResult {
-	searchPaths := []string{currDir}
-	dirWithRootFile := findClosestDirWithRootFile(currDir)
-	if dirWithRootFile != nil {
-		searchPaths = append(searchPaths, dirWithRootFile.AbsDir)
+	ds := newDirSet()
+	ds.add(currDir)
+	if dirWithRootFile := findClosestDirWithRootFile(currDir); dirWithRootFile != nil {
+		ds.add(dirWithRootFile.AbsDir)
+		if info := readPyProject(dirWithRootFile.AbsDir); info != nil {
+			for _, d := range info.searchDirs {
+				ds.add(d)
+			}
+		}
+		if ws := findEnclosingPyWorkspace(dirWithRootFile.AbsDir); ws != nil && ws.rootDir != dirWithRootFile.AbsDir {
+			ds.add(ws.rootDir)
+			for _, d := range ws.searchDirs {
+				ds.add(d)
+			}
+		}
 	}
 	if l.cfg != nil {
-		searchPaths = append(searchPaths, l.cfg.PythonPath...)
+		for _, p := range l.cfg.PythonPath {
+			ds.add(p)
+		}
 	}
 
-	for _, searchPath := range searchPaths {
-		result := resolveFromSlicesAndSearchPath(searchPath, slices)
-		if result != nil {
+	for _, searchPath := range ds.dirs {
+		if result := resolveFromSlicesAndSearchPath(searchPath, slices); result != nil {
 			return result
 		}
 	}
