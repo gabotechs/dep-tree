@@ -1,8 +1,8 @@
-import { FileLeaf, FileTree } from "./FileTree.ts";
-import { scale } from "./@utils/scale.ts";
+import { scale } from './@utils/scale.ts'
+import { type FileLeaf, FileTree } from './FileTree.ts'
 
 export interface ColoredFileLeaf {
-  __color?: { h: number, s: number, v: number }
+  __color?: { h: number; s: number; v: number }
 }
 
 export function color<T extends object>(tree: FileTree<T>): FileTree<T & ColoredFileLeaf> {
@@ -12,11 +12,13 @@ export function color<T extends object>(tree: FileTree<T>): FileTree<T & Colored
   return tree
 }
 
-function colorNode<T extends object> (node: FileTree<T> | FileLeaf<T>): { h: number, s: number, v: number } {
+function colorNode<T extends object>(
+  node: FileTree<T> | FileLeaf<T>,
+): { h: number; s: number; v: number } {
   if (node.__parent === undefined) {
     // This is the root node, we want it white.
     const color = { h: 0, s: 0, v: 1 }
-    const n = (node as FileTree<ColoredFileLeaf>)
+    const n = node as FileTree<ColoredFileLeaf>
     n.__data ??= {}
     n.__data.__color = color
     return color
@@ -29,19 +31,18 @@ function colorNode<T extends object> (node: FileTree<T> | FileLeaf<T>): { h: num
 
     // For each subdir in the parent dir, rotate in the color wheel an angle proportional
     // to the total amount of subdirs in the parent dir.
-    const h = (parentColor.h + 360 * stats.index / stats.total) % 360
+    const h = (parentColor.h + (360 * stats.index) / stats.total) % 360
 
     // The deeper we go into the dir structure, the more faded the colors will appear.
-    const s = scale(parentColor.s === 0 ? 1 : (parentColor.s - .2), 0, 1, .2, .95)
+    const s = scale(parentColor.s === 0 ? 1 : parentColor.s - 0.2, 0, 1, 0.2, 0.95)
 
     // Just pass through the HSV value (V)
     const v = parentColor.v
 
-    const n = (node as FileTree<ColoredFileLeaf>)
+    const n = node as FileTree<ColoredFileLeaf>
     n.__data ??= {}
     n.__data.__color = { h, s, v }
     return { h, s, v }
-
   } else {
     // this is a leaf, just show the parent tree color.
     const color = parentColor

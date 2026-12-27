@@ -1,7 +1,7 @@
-import { Graph, Link, Node } from "./types.ts";
-import { FileTree } from "./FileTree.ts";
-import { color, ColoredFileLeaf } from "./color.ts";
-import { hashInt } from "./@utils/hashInt.ts";
+import { hashInt } from './@utils/hashInt.ts'
+import { type ColoredFileLeaf, color } from './color.ts'
+import { FileTree } from './FileTree.ts'
+import type { Graph, Link, Node } from './types.ts'
 
 export interface XLink extends Link {
   isDir?: boolean
@@ -21,8 +21,8 @@ export interface XNode extends Node, ColoredFileLeaf {
 }
 
 export interface XGraph extends Graph {
-  nodes: XNode[];
-  links: XLink[];
+  nodes: XNode[]
+  links: XLink[]
 }
 
 enum VirtualDirMode {
@@ -31,7 +31,7 @@ enum VirtualDirMode {
   /** creates just virtual dirs for the immediate folder where the nodes are */
   ONLY_ONE,
   /** creates one virtual dir for each parent folder that a node has */
-  ALL
+  ALL,
 }
 
 const VIRTUAL_DIR_MODE: VirtualDirMode = VirtualDirMode.ONLY_ONE
@@ -44,15 +44,19 @@ const VIRTUAL_DIR_MODE: VirtualDirMode = VirtualDirMode.ONLY_ONE
  *
  * WARNING: this function mutates the provided graph for performance reasons
  */
-export function buildXGraph (graph: Graph) {
+export function buildXGraph(graph: Graph) {
   // Build a record of nodes. This will be useful across the application for accessing
   // a node given its id in O(1) time.
   const nodes: Record<number, XNode> = {}
-  graph.nodes.forEach(node => (nodes[node.id] = node))
+  for (const node of graph.nodes) {
+    nodes[node.id] = node
+  }
 
   // Build the FileTree with all the nodes.
   const fileTree = FileTree.root<XNode>()
-  graph.nodes.forEach(node => fileTree.pushNode(node))
+  for (const node of graph.nodes) {
+    fileTree.pushNode(node)
+  }
   fileTree.squash()
   fileTree.order()
   color(fileTree)
@@ -81,7 +85,6 @@ export function buildXGraph (graph: Graph) {
 
     if (VIRTUAL_DIR_MODE === VirtualDirMode.IGNORE) {
       // Nothing to do here
-
     } else if (VIRTUAL_DIR_MODE === VirtualDirMode.ONLY_ONE) {
       const folderName = FileTree.parentFolders(node).join('/')
       const folderId = hashInt(`__dep_tree_folder__${folderName}`)
@@ -90,7 +93,6 @@ export function buildXGraph (graph: Graph) {
         graph.nodes.push(nodes[folderId])
       }
       graph.links.push(newFolderLink(node.id, folderId))
-
     } else if (VIRTUAL_DIR_MODE === VirtualDirMode.ALL) {
       let acc: string | null = null
       for (const folderName of FileTree.parentFolders(node)) {
@@ -114,54 +116,54 @@ export function buildXGraph (graph: Graph) {
   }
 
   // Cross-link nodes and edges. Needed for the rendering library to work.
-  graph.links.forEach(link => {
-    const a = nodes[link.from];
-    const b = nodes[link.to];
-    a.neighbors ??= [];
-    b.neighbors ??= [];
-    a.neighbors.push(b);
-    b.neighbors.push(a);
+  graph.links.forEach((link) => {
+    const a = nodes[link.from]
+    const b = nodes[link.to]
+    a.neighbors ??= []
+    b.neighbors ??= []
+    a.neighbors.push(b)
+    b.neighbors.push(a)
 
-    a.links ??= [];
-    b.links ??= [];
-    a.links.push(link);
-    b.links.push(link);
-  });
+    a.links ??= []
+    b.links ??= []
+    a.links.push(link)
+    b.links.push(link)
+  })
 
   return { xGraph: graph as XGraph, nodes, fileTree }
 }
 
-function newDirNode (id: number): XNode {
+function newDirNode(id: number): XNode {
   return {
     id,
     isDir: true,
     // below are just defaults
-    dirName: "",
-    fileName: "",
+    dirName: '',
+    fileName: '',
     isEntrypoint: false,
     isPackage: false,
     loc: 0,
     pathBuf: [],
-    size: 0
+    size: 0,
   }
 }
 
-function newGroupNode (id: number): XNode {
+function newGroupNode(id: number): XNode {
   return {
     id,
     isPackage: true,
     // below are just defaults
-    dirName: "",
-    fileName: "",
+    dirName: '',
+    fileName: '',
     isEntrypoint: false,
     isDir: false,
     loc: 0,
     pathBuf: [],
-    size: 0
+    size: 0,
   }
 }
 
-function newFolderLink (nodeId: number, folderId: number): XLink {
+function newFolderLink(nodeId: number, folderId: number): XLink {
   return {
     from: nodeId,
     to: folderId,
@@ -172,7 +174,7 @@ function newFolderLink (nodeId: number, folderId: number): XLink {
   }
 }
 
-function newGroupLink (nodeId: number, folderId: number): XLink {
+function newGroupLink(nodeId: number, folderId: number): XLink {
   return {
     from: nodeId,
     to: folderId,

@@ -1,24 +1,31 @@
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-expect-error
+import { Leva, useControls } from 'leva'
+import type React from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import ForceGraph, {
+  type ForceGraphMethods,
+  type LinkObject,
+  type NodeObject,
+} from 'react-force-graph-3d'
+// @ts-expect-error three/examples/jsm lacks type declarations in this project
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-expect-error
+// @ts-expect-error three/examples/jsm lacks type declarations in this project
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
-import ForceGraph, { ForceGraphMethods, LinkObject, NodeObject } from "react-force-graph-3d";
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Leva, useControls } from "leva";
-
-import { buildXGraph, XLink, XNode } from "./XGraph.ts";
-import { HSVtoRGB } from "./@utils/HSVtoRGB.ts";
-import { Graph } from "./types.ts";
-import { Explorer } from "./Explorer/Explorer.tsx";
+import { HSVtoRGB } from './@utils/HSVtoRGB.ts'
+import { Explorer } from './Explorer/Explorer.tsx'
+import type { Graph } from './types.ts'
+import { buildXGraph, type XLink, type XNode } from './XGraph.ts'
 
 import './App.css'
-import { useForceUpdate } from "./@utils/useForceUpdate.ts";
+import { useForceUpdate } from './@utils/useForceUpdate.ts'
 
-
-class Data {
-  static __INLINE_DATA = {} as Graph
+function getInlineData(): Graph {
+  const raw = document.getElementById('__dep_tree_data__')?.textContent
+  if (!raw) return {} as Graph
+  try {
+    return JSON.parse(raw) as Graph
+  } catch {
+    return {} as Graph
+  }
 }
 
 // Uncomment this line for using the test data.
@@ -48,7 +55,7 @@ const DEFAULT_SETTINGS = {
   FILE_LINK_STRENGTH_FACTOR: 1,
   DIR_LINK_STRENGTH_FACTOR: 1,
   PACKAGE_LINK_STRENGTH_FACTOR: 1,
-  HIGHLIGHT_CYCLES: false
+  HIGHLIGHT_CYCLES: false,
 }
 
 const UNREAL_BLOOM_PASS = new UnrealBloomPass()
@@ -60,13 +67,15 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
   const [selectedNode, setSelectedNode] = useState<XNode>()
   const [updateForced, forceUpdate] = useForceUpdate()
 
-  const graph = useRef<ForceGraphMethods<NodeObject<XNode>, LinkObject<XNode, XLink>>>();
+  const graph = useRef<ForceGraphMethods<NodeObject<XNode>, LinkObject<XNode, XLink>> | undefined>(
+    undefined,
+  )
   const settings = useControls(DEFAULT_SETTINGS)
 
-  const lastBackgroundClick = useRef(0);
+  const lastBackgroundClick = useRef(0)
 
-  function backgroundClick () {
-    const now = new Date().getTime()
+  function backgroundClick() {
+    const now = Date.now()
     if (selectedNode) {
       selectNode(undefined)
     } else {
@@ -77,24 +86,25 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
     lastBackgroundClick.current = now
   }
 
-  function colorNode (node: XNode) {
+  function colorNode(node: XNode) {
     let alpha = settings.NODE_ALPHA
     if (highlightNodes.size > 0 && !highlightNodes.has(node)) alpha = settings.UNSELECTED_NODE_ALPHA
     if (node.ignore) alpha = settings.IGNORED_NODE_ALPHA
-    const { h, s, v } = (node.isEntrypoint || node.__color === undefined) ? { h: 0, s: 0, v: 1 } : node.__color
+    const { h, s, v } =
+      node.isEntrypoint || node.__color === undefined ? { h: 0, s: 0, v: 1 } : node.__color
     const [r, g, b] = HSVtoRGB(h, s, v)
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`
   }
 
-  function colorLink (link: XLink) {
+  function colorLink(link: XLink) {
     let alpha = settings.LINK_ALPHA
     if (highlightLinks.size > 0 && !highlightLinks.has(link)) alpha = settings.UNSELECTED_LINK_ALPHA
     if (link.ignore) alpha = settings.IGNORED_LINK_ALPHA
-    if (link.isCyclic && settings.HIGHLIGHT_CYCLES) return `indianred`;
-    return `rgba(255, 255, 255, ${alpha})`;
+    if (link.isCyclic && settings.HIGHLIGHT_CYCLES) return `indianred`
+    return `rgba(255, 255, 255, ${alpha})`
   }
 
-  function nodeThreeObject (node: XNode) {
+  function nodeThreeObject(node: XNode) {
     const id = node.id.toString()
     let nodeEl = document.getElementById(id)
     if (!nodeEl) {
@@ -111,7 +121,7 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
     }
   }
 
-  function selectNode (node?: XNode) {
+  function selectNode(node?: XNode) {
     if (node === selectedNode) {
       node = undefined
     }
@@ -122,21 +132,25 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
 
     // A node was selected. Highlight it and its neighbors.
     if (node !== undefined) {
-      newHighlightNodes.add(node);
-      node.neighbors?.forEach(neighbor => newHighlightNodes.add(neighbor));
-      node.links?.forEach(link => newHighlightLinks.add(link));
+      newHighlightNodes.add(node)
+      for (const neighbor of node.neighbors ?? []) newHighlightNodes.add(neighbor)
+      for (const link of node.links ?? []) newHighlightLinks.add(link)
     }
 
     setHighlightNodes(newHighlightNodes)
     setHighlightLinks(newHighlightLinks)
   }
 
-  function centerOnNode (node: XNode) {
-    const distance = settings.DEFAULT_DISTANCE;
+  function centerOnNode(node: XNode) {
+    const distance = settings.DEFAULT_DISTANCE
     const { x = 1, y = 1, z = 1 } = node
-    const distRatio = 1 + distance / Math.hypot(x, y, z);
+    const distRatio = 1 + distance / Math.hypot(x, y, z)
 
-    graph.current?.cameraPosition({ x: x * distRatio, y: y * distRatio, z: z * distRatio }, { x, y, z }, 1000)
+    graph.current?.cameraPosition(
+      { x: x * distRatio, y: y * distRatio, z: z * distRatio },
+      { x, y, z },
+      1000,
+    )
   }
 
   function nodeClick(node: XNode) {
@@ -152,34 +166,51 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
     graph.current?.postProcessingComposer().addPass(UNREAL_BLOOM_PASS)
   }, [settings.BLOOM_PASS_RADIUS, settings.BLOOM_PASS_STRENGTH, settings.BLOOM_PASS_THRESHOLD])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reheat after in-place link.ignore mutations
   useEffect(() => {
-    graph.current?.d3Force('link')
+    graph.current
+      ?.d3Force('link')
       ?.distance(() => settings.LINK_DISTANCE)
       .strength((link: XLink) => {
         let f = settings.FILE_LINK_STRENGTH_FACTOR
         if (link.isDir) f = settings.DIR_LINK_STRENGTH_FACTOR
         if (link.isPackage) f = settings.PACKAGE_LINK_STRENGTH_FACTOR
         if (link.ignore) f = 0
-        return f / Math.min(nodes[link.from].neighbors?.length ?? 1, nodes[link.to].neighbors?.length ?? 1);
+        return (
+          f /
+          Math.min(nodes[link.from].neighbors?.length ?? 1, nodes[link.to].neighbors?.length ?? 1)
+        )
       })
     graph.current?.d3ReheatSimulation()
-  }, [nodes, settings.DIR_LINK_STRENGTH_FACTOR, settings.FILE_LINK_STRENGTH_FACTOR, settings.LINK_DISTANCE, settings.PACKAGE_LINK_STRENGTH_FACTOR, updateForced])
+  }, [
+    nodes,
+    settings.DIR_LINK_STRENGTH_FACTOR,
+    settings.FILE_LINK_STRENGTH_FACTOR,
+    settings.LINK_DISTANCE,
+    settings.PACKAGE_LINK_STRENGTH_FACTOR,
+    updateForced,
+  ])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reheat after in-place node.ignore mutations
   useEffect(() => {
-    graph.current?.d3Force('charge')
-      ?.strength((node: XNode) => {
-        let f = settings.FILE_NODE_REPULSION_FORCE
-        if (node.isDir) f = settings.DIR_NODE_REPULSION_FORCE
-        if (node.isPackage) f = settings.PACKAGE_NODE_REPULSION_FORCE
-        if (node.ignore) f = 0
-        return -f
-      })
+    graph.current?.d3Force('charge')?.strength((node: XNode) => {
+      let f = settings.FILE_NODE_REPULSION_FORCE
+      if (node.isDir) f = settings.DIR_NODE_REPULSION_FORCE
+      if (node.isPackage) f = settings.PACKAGE_NODE_REPULSION_FORCE
+      if (node.ignore) f = 0
+      return -f
+    })
     graph.current?.d3ReheatSimulation()
-  }, [settings.DIR_NODE_REPULSION_FORCE, settings.FILE_NODE_REPULSION_FORCE, settings.PACKAGE_NODE_REPULSION_FORCE, updateForced])
+  }, [
+    settings.DIR_NODE_REPULSION_FORCE,
+    settings.FILE_NODE_REPULSION_FORCE,
+    settings.PACKAGE_NODE_REPULSION_FORCE,
+    updateForced,
+  ])
 
   useEffect(() => {
     setTimeout(() => graph.current?.zoomToFit(settings.DEFAULT_DISTANCE), 1000)
-  }, [settings.DEFAULT_DISTANCE]);
+  }, [settings.DEFAULT_DISTANCE])
 
   return (
     <>
@@ -190,16 +221,20 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
         backgroundColor={'#000003'}
         nodeResolution={settings.NODE_RESOLUTION}
         onBackgroundClick={backgroundClick}
-        nodeLabel={({ fileName, dirName, group, loc }) => selectedNode ? '' : `
+        nodeLabel={({ fileName, dirName, group, loc }) =>
+          selectedNode
+            ? ''
+            : `
         <div class="nodeLabel">
             <span>${dirName}<span style="font-weight: bold">${fileName}</span></span>
             <span>${group != null ? `package: ${group}` : ''}</span>
             <span>LOC: ${loc}</span>
-        </div>`}
+        </div>`
+        }
         nodeThreeObject={nodeThreeObject}
         nodeThreeObjectExtend={true}
         nodeVal={'size' satisfies keyof XNode}
-        nodeVisibility={node => !node.isDir && !node.isPackage}
+        nodeVisibility={(node) => !node.isDir && !node.isPackage}
         nodeColor={colorNode}
         nodeOpacity={1}
         onNodeClick={nodeClick}
@@ -209,9 +244,11 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
         linkDirectionalArrowColor={colorLink}
         linkSource={'from' satisfies keyof XLink}
         linkTarget={'to' satisfies keyof XLink}
-        linkVisibility={link => !link.isDir && !link.isPackage}
-        linkWidth={link => highlightLinks.has(link) ? settings.LINK_HIGHLIGHT_WIDTH : settings.LINK_WIDTH}
-        linkDirectionalParticles={link => highlightLinks.has(link) ? 2 : 0}
+        linkVisibility={(link) => !link.isDir && !link.isPackage}
+        linkWidth={(link) =>
+          highlightLinks.has(link) ? settings.LINK_HIGHLIGHT_WIDTH : settings.LINK_WIDTH
+        }
+        linkDirectionalParticles={(link) => (highlightLinks.has(link) ? 2 : 0)}
         linkDirectionalParticleWidth={settings.LINK_HIGHLIGHT_WIDTH}
       />
       <Explorer
@@ -222,7 +259,7 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
         highlighted={highlightNodes}
         onNodesMutated={forceUpdate}
       />
-      <Leva hidden={!xGraph.enableGui}/>
+      <Leva hidden={!xGraph.enableGui} />
     </>
   )
 }
@@ -237,8 +274,8 @@ function DropPlaceholder() {
 
 function FilePicker({ onFilePicked }: { onFilePicked: (file: File | undefined) => void }) {
   const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
-    onFilePicked(e.target.files?.[0]);
-  };
+    onFilePicked(e.target.files?.[0])
+  }
 
   return (
     <>
@@ -255,12 +292,12 @@ function FilePicker({ onFilePicked }: { onFilePicked: (file: File | undefined) =
 }
 
 function App() {
-  const [graphData, setGraphData] = useState<Graph>(Data.__INLINE_DATA)
+  const [graphData, setGraphData] = useState<Graph>(getInlineData)
   const [isDragging, setIsDragging] = useState(false)
   const [forceRemountKey, setForceRemountKey] = useState(0)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  async function handleFilePicked(file: File | undefined) {
+  const handleFilePicked = useCallback(async (file: File | undefined) => {
     if (!file) return
     try {
       const data = JSON.parse(await file.text())
@@ -269,43 +306,60 @@ function App() {
       setErrorMessage(null)
     } catch (e) {
       console.error('Failed to read file:', e)
-      setErrorMessage('' + e)
+      setErrorMessage(`${e}`)
     }
-  }
+  }, [])
 
-  function handleDrop(e: React.DragEvent<HTMLDivElement>) {
-    e.preventDefault()
-    setIsDragging(false)
-    void handleFilePicked(e.dataTransfer.files[0])
-  }
+  useEffect(() => {
+    function handleDragOver(e: DragEvent) {
+      e.preventDefault()
+      setIsDragging(true)
+    }
+    function handleDragLeave() {
+      setIsDragging(false)
+    }
+    function handleDrop(e: DragEvent) {
+      e.preventDefault()
+      setIsDragging(false)
+      void handleFilePicked(e.dataTransfer?.files[0])
+    }
+    window.addEventListener('dragover', handleDragOver)
+    window.addEventListener('dragleave', handleDragLeave)
+    window.addEventListener('drop', handleDrop)
+    return () => {
+      window.removeEventListener('dragover', handleDragOver)
+      window.removeEventListener('dragleave', handleDragLeave)
+      window.removeEventListener('drop', handleDrop)
+    }
+  }, [handleFilePicked])
 
   return (
-    <div
+    <main
       className={`fixed top-0 left-0 w-full h-full ${isDragging ? 'border-2 border-dashed rounded-lg border-gray-500' : ''}`}
-      onDrop={handleDrop}
-      onDragOver={(e) => {
-        e.preventDefault()
-        setIsDragging(true)
-      }}
-      onDragLeave={() => setIsDragging(false)}>
-      {isDragging
-        ? <DropPlaceholder />
-        : ((!graphData.nodes?.length || errorMessage)
-          ? <div className="flex flex-col items-center justify-center min-h-screen w-full text-gray-200">
-            <FilePicker onFilePicked={handleFilePicked} />
-            {errorMessage ? (
-              <div className="bg-red-600/20 border border-red-500/50 rounded-lg px-4 py-2 mt-12 max-w-lg text-center">
-                <span className="text-red-500 font-medium">🚨 Error</span>
-                <p className="text-red-400/80 text-sm mt-1">{errorMessage}</p>
-              </div>
-            ) : (
-              <div className="bg-yellow-600/20 border border-yellow-500/50 rounded-lg px-4 py-2 mt-12 max-w-lg text-center">
-                <span className="text-yellow-500 font-medium">⚠️ Experimental</span>
-                <p className="text-yellow-400/80 text-sm mt-1">This feature relies on an internal structure that may break in the future.</p>
-              </div>)}
-          </div>
-          : <GraphExplorer key={forceRemountKey} graphData={graphData} />)}
-    </div>
+    >
+      {isDragging ? (
+        <DropPlaceholder />
+      ) : !graphData.nodes?.length || errorMessage ? (
+        <div className="flex flex-col items-center justify-center min-h-screen w-full text-gray-200">
+          <FilePicker onFilePicked={handleFilePicked} />
+          {errorMessage ? (
+            <div className="bg-red-600/20 border border-red-500/50 rounded-lg px-4 py-2 mt-12 max-w-lg text-center">
+              <span className="text-red-500 font-medium">🚨 Error</span>
+              <p className="text-red-400/80 text-sm mt-1">{errorMessage}</p>
+            </div>
+          ) : (
+            <div className="bg-yellow-600/20 border border-yellow-500/50 rounded-lg px-4 py-2 mt-12 max-w-lg text-center">
+              <span className="text-yellow-500 font-medium">⚠️ Experimental</span>
+              <p className="text-yellow-400/80 text-sm mt-1">
+                This feature relies on an internal structure that may break in the future.
+              </p>
+            </div>
+          )}
+        </div>
+      ) : (
+        <GraphExplorer key={forceRemountKey} graphData={graphData} />
+      )}
+    </main>
   )
 }
 

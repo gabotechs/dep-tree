@@ -1,32 +1,28 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
-@layer utilities {
-  .scrollbar-thin {
-    scrollbar-width: thin;
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+}
+
+@utility scrollbar-transparent {
+  /* For Webkit browsers like Chrome, Safari */
+  &::-webkit-scrollbar {
+    width: 6px;
   }
 
-  .scrollbar-transparent {
-    /* For Webkit browsers like Chrome, Safari */
-    &::-webkit-scrollbar {
-      width: 6px;
-    }
-
-    &::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    &::-webkit-scrollbar-thumb {
-      background-color: rgba(155, 155, 155, 0.5);
-      border-radius: 20px;
-      border: transparent;
-    }
-
-    /* For Firefox */
-    scrollbar-width: thin;
-    scrollbar-color: rgba(155, 155, 155, 0.5) transparent;
+  &::-webkit-scrollbar-track {
+    background: transparent;
   }
+
+  &::-webkit-scrollbar-thumb {
+    background-color: rgba(155, 155, 155, 0.5);
+    border-radius: 20px;
+    border: transparent;
+  }
+
+  /* For Firefox */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(155, 155, 155, 0.5) transparent;
 }
 
 body {
@@ -41,8 +37,8 @@ body {
   font-family: monospace;
   color: white;
   background-color: #000015;
-  padding: .5rem;
-  border-radius: .5rem
+  padding: 0.5rem;
+  border-radius: 0.5rem;
 }
 
 .nodeLabelSelected {
