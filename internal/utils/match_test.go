@@ -49,3 +49,9 @@ func TestMatch(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateGlobstar(t *testing.T) {
+	a := require.New(t)
+	a.True(ValidateGlobstar("src/**/*.ts"))
+	a.False(ValidateGlobstar("src/[unclosed/**"))
+}

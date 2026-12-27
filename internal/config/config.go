@@ -57,18 +57,18 @@ func (c *Config) EnsureAbsPaths() {
 
 func (c *Config) ValidatePatterns() error {
 	for _, pattern := range c.Exclude {
-		if _, err := utils.GlobstarMatch(pattern, ""); err != nil {
+		if !utils.ValidateGlobstar(pattern) {
 			return fmt.Errorf("exclude pattern '%s' is not correctly formatted", pattern)
 		}
 	}
 
 	for _, pattern := range c.Only {
-		if _, err := utils.GlobstarMatch(pattern, ""); err != nil {
+		if !utils.ValidateGlobstar(pattern) {
 			return fmt.Errorf("only pattern '%s' is not correctly formatted", pattern)
 		}
 	}
 
-	return nil
+	return c.Check.ValidatePatterns()
 }
 
 func ParseConfigFromFile(cfgPath string) (*Config, error) {
