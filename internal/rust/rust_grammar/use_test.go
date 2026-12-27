@@ -116,6 +116,32 @@ func TestUse(t *testing.T) {
 				},
 			},
 		},
+		{
+			Name: "use crate::ast::{\n\tExpr,\n\tStmt,\n};",
+			ExpectedUse: []FlattenUse{
+				{
+					PathSlices: []string{"crate", "ast"},
+					Name:       Name{Original: Ident("Expr")},
+				},
+				{
+					PathSlices: []string{"crate", "ast"},
+					Name:       Name{Original: Ident("Stmt")},
+				},
+			},
+		},
+		{
+			Name: "use ::my_crate::sub::{Item,};",
+			ExpectedUse: []FlattenUse{
+				{
+					PathSlices: []string{"my_crate", "sub"},
+					Name:       Name{Original: Ident("Item")},
+				},
+			},
+		},
+		{
+			Name:        "use crate::empty::{};",
+			ExpectedUse: nil,
+		},
 	}
 
 	for _, tt := range tests {
@@ -123,7 +149,7 @@ func TestUse(t *testing.T) {
 			a := require.New(t)
 
 			content := []byte(tt.Name)
-			parsed, err := parser.ParseBytes("", content)
+			parsed, err := parseBytes("", content)
 			a.NoError(err)
 
 			var uses []FlattenUse
@@ -136,4 +162,33 @@ func TestUse(t *testing.T) {
 			a.Equal(tt.ExpectedUse, uses)
 		})
 	}
+}
+
+func TestUse_InlineModScopes(t *testing.T) {
+	src := `
+use crate::top;
+mod tests {
+	fn helper() { let _ = '{'; }
+	use super::*;
+	mod nested {
+		use super::super::other;
+	}
+}
+use super::after;
+`
+	parsed, err := parseBytes("", []byte(src))
+	require.NoError(t, err)
+
+	var uses []FlattenUse
+	for _, stmt := range parsed.Statements {
+		if stmt.Use != nil {
+			uses = append(uses, stmt.Use.Flatten()...)
+		}
+	}
+	require.Equal(t, []FlattenUse{
+		{PathSlices: []string{"crate"}, Name: Name{Original: "top"}},
+		{PathSlices: []string{"super"}, All: true, InlineMods: []string{"tests"}},
+		{PathSlices: []string{"super", "super"}, Name: Name{Original: "other"}, InlineMods: []string{"tests", "nested"}},
+		{PathSlices: []string{"super"}, Name: Name{Original: "after"}},
+	}, uses)
 }

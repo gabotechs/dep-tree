@@ -84,6 +84,48 @@ func TestPub(t *testing.T) {
 				Name: Ident("MyStruct"),
 			}},
 		},
+		{
+			Name: "pub const fn make_val() {}",
+			ExpectedPub: []Pub{{
+				Name: Ident("make_val"),
+			}},
+		},
+		{
+			Name: `pub const unsafe extern "C" fn ffi_fn() {}`,
+			ExpectedPub: []Pub{{
+				Name: Ident("ffi_fn"),
+			}},
+		},
+		{
+			Name: "pub async gen fn stream_items() {}",
+			ExpectedPub: []Pub{{
+				Name: Ident("stream_items"),
+			}},
+		},
+		{
+			Name: "pub union RawData { a: u32 }",
+			ExpectedPub: []Pub{{
+				Name: Ident("RawData"),
+			}},
+		},
+		{
+			Name: "pub static mut GLOBAL: usize = 0;",
+			ExpectedPub: []Pub{{
+				Name: Ident("GLOBAL"),
+			}},
+		},
+		{
+			Name: "pub unsafe auto trait Marker {}",
+			ExpectedPub: []Pub{{
+				Name: Ident("Marker"),
+			}},
+		},
+		{
+			Name: `let _ = r#"pub fn fake_raw() {}"#; let _ = c"pub struct FakeC {}"; let _ = '"'; /* outer /* inner */ pub fn fake_comment() {} */ pub fn real_fn() {}`,
+			ExpectedPub: []Pub{{
+				Name: Ident("real_fn"),
+			}},
+		},
 	}
 
 	for _, tt := range tests {

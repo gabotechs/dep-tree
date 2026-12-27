@@ -3,10 +3,10 @@ package rust
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/gabotechs/dep-tree/internal/language"
 	"github.com/gabotechs/dep-tree/internal/rust/rust_grammar"
-	"github.com/gabotechs/dep-tree/internal/utils"
 )
 
 func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResult, error) {
@@ -14,10 +14,26 @@ func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResul
 	var errors []error
 
 	content := file.Content.(*rust_grammar.File)
+	var currentModNode *ModTree
+	var currentModLoaded bool
+	loadCurrentMod := func() *ModTree {
+		if currentModLoaded {
+			return currentModNode
+		}
+		currentModLoaded = true
+		cargoToml, err := findClosestCargoToml(filepath.Dir(file.AbsPath))
+		if err == nil && cargoToml != nil {
+			if mt, _, mtErr := cargoToml.ModTreeForFile(file.AbsPath); mtErr == nil {
+				currentModNode = mt.FindByPath(file.AbsPath)
+			}
+		}
+		return currentModNode
+	}
+
 	for _, stmt := range content.Statements {
 		if stmt.Use != nil {
 			for _, use := range stmt.Use.Flatten() {
-				id, err := resolve(use.PathSlices, file.AbsPath)
+				id, err := resolve(use.PathSlices, file.AbsPath, use.InlineMods...)
 				if err != nil {
 					errors = append(errors, fmt.Errorf("error resolving use statement for name %s: %w", use.Name.Original, err))
 					continue
@@ -40,15 +56,16 @@ func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResul
 		} else if stmt.Mod != nil && !stmt.Mod.Local {
 			names := []string{string(stmt.Mod.Name)}
 
-			thisDir := filepath.Dir(file.AbsPath)
+			modName := strings.TrimSuffix(filepath.Base(file.AbsPath), ".rs")
+			isCrateRoot := modName == "lib" || modName == "main"
+			if node := loadCurrentMod(); node != nil {
+				modName = node.Name
+				isCrateRoot = node.Parent == nil
+			}
 
-			var modPath string
-			if p := filepath.Join(thisDir, string(stmt.Mod.Name)+".rs"); utils.FileExists(p) {
-				modPath = p
-			} else if p = filepath.Join(thisDir, string(stmt.Mod.Name), "mod.rs"); utils.FileExists(p) {
-				modPath = p
-			} else {
-				errors = append(errors, fmt.Errorf("could not find mod %s while looking in dir %s", stmt.Mod.Name, thisDir))
+			modPath, searchDir := resolveExternalModPath(file.AbsPath, modName, isCrateRoot, stmt.Mod)
+			if modPath == "" {
+				errors = append(errors, fmt.Errorf("could not find mod %s while looking in dir %s", stmt.Mod.Name, searchDir))
 				continue
 			}
 

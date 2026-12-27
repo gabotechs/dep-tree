@@ -1,6 +1,7 @@
 package rust
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -90,4 +91,160 @@ func TestLanguage_ParseImports(t *testing.T) {
 			a.Equal(tt.Errors, exports.Errors)
 		})
 	}
+}
+
+func writeRustFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for rel, content := range files {
+		full := filepath.Join(root, rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(t, os.WriteFile(full, []byte(content), 0o600))
+	}
+}
+
+func TestCargoWorkspaceInheritanceAndTargets(t *testing.T) {
+	t.Run("workspace.dependencies inheritance, hyphen normalization, renamed deps, and target deps", func(t *testing.T) {
+		root := t.TempDir()
+		writeRustFiles(t, root, map[string]string{
+			"Cargo.toml": `[workspace]
+members = ["crates/*"]
+
+[workspace.dependencies]
+my-core = { path = "crates/my-core" }
+my-utils = { path = "crates/my-utils" }
+my-unix = { path = "crates/my-unix" }
+`,
+			"crates/my-core/Cargo.toml": `[package]
+name = "my-core"
+`,
+			"crates/my-core/src/lib.rs": `pub mod engine;
+pub use ext_vte;
+`,
+			"crates/my-core/src/engine.rs": `pub fn run() {}
+`,
+			"crates/my-utils/Cargo.toml": `[package]
+name = "my-utils"
+`,
+			"crates/my-utils/src/lib.rs": `pub fn helper() {}
+`,
+			"crates/my-unix/Cargo.toml": `[package]
+name = "my-unix"
+`,
+			"crates/my-unix/src/lib.rs": `pub fn poll() {}
+`,
+			"crates/app/Cargo.toml": `[package]
+name = "app"
+
+[dependencies]
+my-core.workspace = true
+utils = { package = "my-utils", workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+my-unix = { workspace = true }
+`,
+			"crates/app/src/lib.rs": `pub fn lib_entry() {}
+`,
+			"crates/app/src/main.rs": `mod cli;
+use crate::cli::Args;
+use app::lib_entry;
+use my_core::engine::run;
+use my_core::ext_vte::ansi::Color;
+use utils::helper;
+use my_unix::poll;
+`,
+			"crates/app/src/cli.rs": `pub struct Args;
+`,
+		})
+
+		lang := &Language{}
+		mainPath := filepath.Join(root, "crates", "app", "src", "main.rs")
+		fi, err := lang.ParseFile(mainPath)
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join("crates", "app", "src", "main.rs"), fi.RelPath)
+
+		res, err := lang.ParseImports(fi)
+		require.NoError(t, err)
+		require.Empty(t, res.Errors)
+		require.Equal(t, []language.ImportEntry{
+			{All: true, Symbols: []string{"cli"}, AbsPath: filepath.Join(root, "crates", "app", "src", "cli.rs")},
+			{Symbols: []string{"Args"}, AbsPath: filepath.Join(root, "crates", "app", "src", "cli.rs")},
+			{Symbols: []string{"lib_entry"}, AbsPath: filepath.Join(root, "crates", "app", "src", "lib.rs")},
+			{Symbols: []string{"run"}, AbsPath: filepath.Join(root, "crates", "my-core", "src", "engine.rs")},
+			{Symbols: []string{"Color"}, AbsPath: filepath.Join(root, "crates", "my-core", "src", "lib.rs")},
+			{Symbols: []string{"helper"}, AbsPath: filepath.Join(root, "crates", "my-utils", "src", "lib.rs")},
+			{Symbols: []string{"poll"}, AbsPath: filepath.Join(root, "crates", "my-unix", "src", "lib.rs")},
+		}, res.Imports)
+	})
+}
+
+func TestModernRustModulesAndResolution(t *testing.T) {
+	t.Run("non-mod.rs submodules, #[path], inline mod super scoping, and enum variant globs", func(t *testing.T) {
+		root := t.TempDir()
+		writeRustFiles(t, root, map[string]string{
+			"Cargo.toml": `[package]
+name = "demo"
+`,
+			"src/lib.rs": `pub mod foo;
+#[path = "custom_imp.rs"]
+pub mod imp;
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+}
+`,
+			"src/custom_imp.rs": `pub fn platform() {}
+`,
+			"src/foo.rs": `pub mod bar;
+pub enum Kind { A, B }
+
+use crate::imp::platform;
+use self::Kind::*;
+
+#[cfg(test)]
+mod tests {
+	use super::Kind;
+}
+`,
+			"src/foo/bar.rs": `use super::Kind::A;
+`,
+		})
+
+		lang := &Language{}
+
+		// 1. lib.rs resolves #[path = "custom_imp.rs"] and inline mod tests `use super::*;` without error.
+		libFi, err := lang.ParseFile(filepath.Join(root, "src", "lib.rs"))
+		require.NoError(t, err)
+		libRes, err := lang.ParseImports(libFi)
+		require.NoError(t, err)
+		require.Empty(t, libRes.Errors)
+		require.Equal(t, []language.ImportEntry{
+			{All: true, Symbols: []string{"foo"}, AbsPath: filepath.Join(root, "src", "foo.rs")},
+			{All: true, Symbols: []string{"imp"}, AbsPath: filepath.Join(root, "src", "custom_imp.rs")},
+			{All: true, AbsPath: filepath.Join(root, "src", "lib.rs")},
+		}, libRes.Imports)
+
+		// 2. Non-mod.rs `src/foo.rs` resolves `mod bar;` to `src/foo/bar.rs`, `self::Kind::*`, and inline `super::Kind` to `src/foo.rs`.
+		fooFi, err := lang.ParseFile(filepath.Join(root, "src", "foo.rs"))
+		require.NoError(t, err)
+		fooRes, err := lang.ParseImports(fooFi)
+		require.NoError(t, err)
+		require.Empty(t, fooRes.Errors)
+		require.Equal(t, []language.ImportEntry{
+			{All: true, Symbols: []string{"bar"}, AbsPath: filepath.Join(root, "src", "foo", "bar.rs")},
+			{Symbols: []string{"platform"}, AbsPath: filepath.Join(root, "src", "custom_imp.rs")},
+			{All: true, AbsPath: filepath.Join(root, "src", "foo.rs")},
+			{Symbols: []string{"Kind"}, AbsPath: filepath.Join(root, "src", "foo.rs")},
+		}, fooRes.Imports)
+
+		// 3. `src/foo/bar.rs` resolves `use super::Kind::A;` to `src/foo.rs`.
+		barFi, err := lang.ParseFile(filepath.Join(root, "src", "foo", "bar.rs"))
+		require.NoError(t, err)
+		barRes, err := lang.ParseImports(barFi)
+		require.NoError(t, err)
+		require.Empty(t, barRes.Errors)
+		require.Equal(t, []language.ImportEntry{
+			{Symbols: []string{"A"}, AbsPath: filepath.Join(root, "src", "foo.rs")},
+		}, barRes.Imports)
+	})
 }

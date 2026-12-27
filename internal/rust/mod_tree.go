@@ -1,7 +1,6 @@
 package rust
 
 import (
-	"fmt"
 	"path/filepath"
 
 	"github.com/gabotechs/dep-tree/internal/rust/rust_grammar"
@@ -9,10 +8,11 @@ import (
 )
 
 type ModTree struct {
-	Name     string
-	Path     string
-	Parent   *ModTree
-	Children map[string]*ModTree
+	Name      string
+	Path      string
+	Parent    *ModTree
+	Children  map[string]*ModTree
+	pathIndex map[string]*ModTree
 }
 
 const self = "self"
@@ -23,21 +23,62 @@ var CachedRustFile = utils.Cached1In1OutErr(rust_grammar.Parse)
 
 // MakeModTree builds the ModTree given the main library/executable file path (src/lib.rs or src/main.rs).
 var MakeModTree = utils.Cached1In1OutErr(func(mainPath string) (*ModTree, error) {
-	// "crate" always refers to the root mod of the cargo workspace.
-	return makeModTree(mainPath, "crate", nil)
-})
-
-func makeModTree(mainPath string, name string, parent *ModTree) (*ModTree, error) {
-	file, err := CachedRustFile(mainPath)
+	absMain, err := filepath.Abs(mainPath)
 	if err != nil {
 		return nil, err
 	}
+	index := make(map[string]*ModTree)
+	// "crate" always refers to the root mod of the crate target.
+	tree, err := makeModTree(absMain, crate, nil, true, index)
+	if err != nil {
+		return nil, err
+	}
+	tree.pathIndex = index
+	return tree, nil
+})
 
-	var searchPath string
-	if filepath.Base(mainPath) == name+".rs" {
-		searchPath = filepath.Join(filepath.Dir(mainPath), name)
+func modSearchDir(filePath string, modName string, isCrateRoot bool, inlineMods []string) string {
+	var base string
+	if !isCrateRoot && filepath.Base(filePath) == modName+".rs" {
+		base = filepath.Join(filepath.Dir(filePath), modName)
 	} else {
-		searchPath = filepath.Dir(mainPath)
+		base = filepath.Dir(filePath)
+	}
+	if len(inlineMods) > 0 {
+		parts := append([]string{base}, inlineMods...)
+		return filepath.Join(parts...)
+	}
+	return base
+}
+
+func resolveExternalModPath(filePath string, modName string, isCrateRoot bool, mod *rust_grammar.Mod) (string, string) {
+	searchDir := modSearchDir(filePath, modName, isCrateRoot, mod.InlineMods)
+	if custom := mod.CustomPath(); custom != "" {
+		if filepath.IsAbs(custom) && utils.FileExists(custom) {
+			return custom, searchDir
+		}
+		if p := filepath.Join(searchDir, custom); utils.FileExists(p) {
+			return filepath.Clean(p), searchDir
+		}
+		if p := filepath.Join(filepath.Dir(filePath), custom); utils.FileExists(p) {
+			return filepath.Clean(p), searchDir
+		}
+		return "", searchDir
+	}
+	name := string(mod.Name)
+	if p := filepath.Join(searchDir, name+".rs"); utils.FileExists(p) {
+		return p, searchDir
+	}
+	if p := filepath.Join(searchDir, name, "mod.rs"); utils.FileExists(p) {
+		return p, searchDir
+	}
+	return "", searchDir
+}
+
+func makeModTree(mainPath string, name string, parent *ModTree, isCrateRoot bool, index map[string]*ModTree) (*ModTree, error) {
+	file, err := CachedRustFile(mainPath)
+	if err != nil {
+		return nil, err
 	}
 
 	modTree := &ModTree{
@@ -46,33 +87,53 @@ func makeModTree(mainPath string, name string, parent *ModTree) (*ModTree, error
 		Parent:   parent,
 		Children: make(map[string]*ModTree),
 	}
+	if _, exists := index[mainPath]; !exists {
+		index[mainPath] = modTree
+	}
 
 	content := file.Content.(*rust_grammar.File)
 	for _, stmt := range content.Statements {
-		if stmt.Mod != nil {
-			if stmt.Mod.Local {
-				modTree.Children[string(stmt.Mod.Name)] = &ModTree{
-					Name: string(stmt.Mod.Name),
-					Path: mainPath,
-				}
-			} else {
-				var node *ModTree
-				if p := filepath.Join(searchPath, string(stmt.Mod.Name)+".rs"); utils.FileExists(p) {
-					node, err = makeModTree(p, string(stmt.Mod.Name), modTree)
-				} else if p = filepath.Join(searchPath, string(stmt.Mod.Name), "mod.rs"); utils.FileExists(p) {
-					node, err = makeModTree(p, string(stmt.Mod.Name), modTree)
-				} else {
-					return nil, fmt.Errorf(`could not find mod "%s" in path "%s"`, stmt.Mod.Name, searchPath)
-				}
-				if err != nil {
-					return nil, err
-				}
-				modTree.Children[string(stmt.Mod.Name)] = node
+		if stmt.Mod == nil {
+			continue
+		}
+		owner := modTree
+		if len(stmt.Mod.InlineMods) > 0 {
+			if nested := modTree.Search(stmt.Mod.InlineMods); nested != nil {
+				owner = nested
 			}
 		}
+
+		childName := string(stmt.Mod.Name)
+		if stmt.Mod.Local {
+			owner.Children[childName] = &ModTree{
+				Name:     childName,
+				Path:     mainPath,
+				Parent:   owner,
+				Children: make(map[string]*ModTree),
+			}
+			continue
+		}
+
+		modFile, _ := resolveExternalModPath(mainPath, name, isCrateRoot, stmt.Mod)
+		if modFile == "" {
+			// Skip missing cfg-gated / build.rs-generated modules rather than failing the whole crate tree.
+			continue
+		}
+		node, err := makeModTree(modFile, childName, owner, false, index)
+		if err != nil {
+			return nil, err
+		}
+		owner.Children[childName] = node
 	}
 
 	return modTree, nil
+}
+
+func (m *ModTree) FindByPath(absPath string) *ModTree {
+	if m == nil || m.pathIndex == nil {
+		return nil
+	}
+	return m.pathIndex[filepath.Clean(absPath)]
 }
 
 func (m *ModTree) Search(modChain []string) *ModTree {
@@ -83,9 +144,8 @@ func (m *ModTree) Search(modChain []string) *ModTree {
 		} else if mod == super {
 			if current.Parent == nil {
 				return nil
-			} else {
-				current = current.Parent
 			}
+			current = current.Parent
 		} else if child, ok := current.Children[mod]; ok {
 			current = child
 		} else {
