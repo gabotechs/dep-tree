@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -300,4 +302,42 @@ func TestFilesFromArgs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFlagPrecedenceOverConfigFile(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "pyproject.toml"), []byte("[project]\nname = \"demo\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "dep.py"), []byte("X = 1\n"), 0o600))
+	mainPath := filepath.Join(root, "main.py")
+	require.NoError(t, os.WriteFile(mainPath, []byte("if True:\n    import dep\n"), 0o600))
+	cfgPath := filepath.Join(root, ".dep-tree.yml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("python:\n  excludeConditionalImports: true\n"), 0o600))
+
+	runTree := func(args ...string) map[string]any {
+		t.Helper()
+		cmd := NewRoot(args)
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		require.NoError(t, cmd.Execute())
+		var parsed struct {
+			Tree map[string]any `json:"tree"`
+		}
+		require.NoError(t, json.Unmarshal(out.Bytes(), &parsed))
+		return parsed.Tree
+	}
+
+	t.Run("config file setting applies when CLI flag is not passed", func(t *testing.T) {
+		tree := runTree("tree", mainPath, "--json", "--config", cfgPath)
+		require.Nil(t, tree["main.py"])
+	})
+
+	t.Run("explicit CLI flag overrides config file setting", func(t *testing.T) {
+		tree := runTree("tree", mainPath, "--json", "--config", cfgPath, "--python-exclude-conditional-imports=false")
+		require.Equal(t, map[string]any{"dep.py": nil}, tree["main.py"])
+	})
+
+	t.Run("explicit CLI flag applies without config file", func(t *testing.T) {
+		tree := runTree("tree", mainPath, "--json", "--python-exclude-conditional-imports")
+		require.Nil(t, tree["main.py"])
+	})
 }
