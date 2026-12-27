@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/gabotechs/dep-tree/internal/config"
@@ -72,8 +73,8 @@ $ dep-tree check`,
 	root.PersistentFlags().StringArrayVar(&cliCfg.Only, "only", nil, "Files that do not match this glob pattern will be ignored. You can provide an arbitrary number of --only flags.")
 	root.PersistentFlags().StringArrayVar(&cliCfg.Exclude, "exclude", nil, "Files that match this glob pattern will be ignored. You can provide an arbitrary number of --exclude flags.")
 
-	cfgF := func() (*config.Config, error) {
-		fileCfg, err := config.ParseConfigFromFile(fileConfigPath)
+	cfgF := func(targetFiles ...string) (*config.Config, error) {
+		fileCfg, err := config.ParseConfig(fileConfigPath, commonParentDir(targetFiles))
 		if err != nil {
 			return nil, err
 		}
@@ -240,6 +241,32 @@ func applyConfigToParser(parser *language.Parser, cfg *config.Config) {
 	parser.UnwrapProxyExports = cfg.UnwrapExports
 	parser.Exclude = cfg.Exclude
 	parser.Include = cfg.Only
+}
+
+func commonParentDir(files []string) string {
+	if len(files) == 0 {
+		return ""
+	}
+	dir := filepath.Dir(filepath.Clean(files[0]))
+	for _, f := range files[1:] {
+		other := filepath.Dir(filepath.Clean(f))
+		for !isPathWithinDir(other, dir) {
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				return dir
+			}
+			dir = parent
+		}
+	}
+	return dir
+}
+
+func isPathWithinDir(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 func relPathDisplay(node *graph.Node[*language.FileInfo]) string {

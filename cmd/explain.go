@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func ExplainCmd(cfgF func() (*config.Config, error)) *cobra.Command {
+func ExplainCmd(cfgF func(targetFiles ...string) (*config.Config, error)) *cobra.Command {
 	var overlapLeft bool
 	var overlapRight bool
 
@@ -46,7 +46,7 @@ func ExplainCmd(cfgF func() (*config.Config, error)) *cobra.Command {
 				fromFiles = utils.RemoveOverlap(fromFiles, toFiles)
 			}
 
-			cfg, err := cfgF()
+			cfg, err := cfgF(slices.Concat(fromFiles, toFiles)...)
 			if err != nil {
 				return err
 			}

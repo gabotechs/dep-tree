@@ -10,7 +10,7 @@ import (
 	"github.com/gabotechs/dep-tree/internal/tui"
 )
 
-func TreeCmd(cfgF func() (*config.Config, error)) *cobra.Command {
+func TreeCmd(cfgF func(targetFiles ...string) (*config.Config, error)) *cobra.Command {
 	var jsonFormat bool
 
 	cmd := &cobra.Command{
@@ -24,7 +24,7 @@ func TreeCmd(cfgF func() (*config.Config, error)) *cobra.Command {
 				return err
 			}
 
-			cfg, err := cfgF()
+			cfg, err := cfgF(files...)
 			if err != nil {
 				return err
 			}
