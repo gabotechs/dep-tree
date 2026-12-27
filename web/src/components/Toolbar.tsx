@@ -1,7 +1,7 @@
+import { CircleHelp, Maximize, RefreshCw, SlidersHorizontal, Tag, X } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { useDismiss } from '../@utils/useDismiss.ts'
 import { formatCompactNumber, type GraphStats } from '../graphHelpers.ts'
-import { CycleIcon, HelpCircleIcon, MaximizeIcon, SlidersIcon, TagIcon, XIcon } from './Icons.tsx'
 
 export interface ToolbarProps {
   stats: GraphStats
@@ -81,7 +81,7 @@ export function Toolbar({
               : 'text-slate-300 hover:text-white hover:bg-white/[0.07]'
           }`}
         >
-          <CycleIcon className="w-3.5 h-3.5" />
+          <RefreshCw className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Cycles</span>
           {stats.cycleCount > 0 && (
             <span
@@ -105,7 +105,7 @@ export function Toolbar({
               : 'text-slate-400 hover:text-white hover:bg-white/[0.07]'
           }`}
         >
-          <TagIcon className="w-3.5 h-3.5" />
+          <Tag className="w-3.5 h-3.5" />
         </button>
 
         <button
@@ -114,7 +114,7 @@ export function Toolbar({
           title="Fit graph to view (F or double-click canvas)"
           className="flex items-center justify-center w-8 h-8 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.07] transition-colors"
         >
-          <MaximizeIcon className="w-3.5 h-3.5" />
+          <Maximize className="w-3.5 h-3.5" />
         </button>
 
         <span className="w-px h-4 bg-white/10 mx-0.5" aria-hidden="true" />
@@ -130,7 +130,7 @@ export function Toolbar({
               : 'text-slate-300 hover:text-white hover:bg-white/[0.07]'
           }`}
         >
-          <SlidersIcon className="w-3.5 h-3.5" />
+          <SlidersHorizontal className="w-3.5 h-3.5" />
           {modifiedSettingsCount > 0 && !isSettingsOpen && (
             <span
               className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-cyan-400"
@@ -151,7 +151,7 @@ export function Toolbar({
                 : 'text-slate-400 hover:text-white hover:bg-white/[0.07]'
             }`}
           >
-            <HelpCircleIcon className="w-3.5 h-3.5" />
+            <CircleHelp className="w-3.5 h-3.5" />
           </button>
 
           {showHelp && (
@@ -166,7 +166,7 @@ export function Toolbar({
                   className="text-slate-400 hover:text-white p-0.5 rounded"
                   aria-label="Close help"
                 >
-                  <XIcon className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
 

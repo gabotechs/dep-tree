@@ -17,6 +17,13 @@ export function getLinkEndpointId(endpoint: number | XNode): number {
   return typeof endpoint === 'object' && endpoint !== null ? endpoint.id : endpoint
 }
 
+export function isLinkIgnored(link: XLink, ignoredNodeIds: ReadonlySet<number>): boolean {
+  return (
+    ignoredNodeIds.has(getLinkEndpointId(link.from)) ||
+    ignoredNodeIds.has(getLinkEndpointId(link.to))
+  )
+}
+
 export function getNodeRgba(node: XNode, alpha = 1): string {
   const { h, s, v } =
     node.isEntrypoint || node.__color === undefined ? { h: 0, s: 0, v: 1 } : node.__color
@@ -37,19 +44,16 @@ export interface GraphStats {
   linkCount: number
   cycleCount: number
   totalLoc: number
-  ignoredCount: number
 }
 
 export function computeGraphStats(xGraph: XGraph): GraphStats {
   let fileCount = 0
   let totalLoc = 0
-  let ignoredCount = 0
 
   for (const node of xGraph.nodes) {
     if (!isRealFileNode(node)) continue
     fileCount++
     totalLoc += node.loc
-    if (node.ignore) ignoredCount++
   }
 
   let linkCount = 0
@@ -60,7 +64,7 @@ export function computeGraphStats(xGraph: XGraph): GraphStats {
     if (link.isCyclic) cycleCount++
   }
 
-  return { fileCount, linkCount, cycleCount, totalLoc, ignoredCount }
+  return { fileCount, linkCount, cycleCount, totalLoc }
 }
 
 export interface NodeRelationItem {
@@ -183,27 +187,4 @@ export function formatCompactNumber(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
   if (n >= 10_000) return `${(n / 1_000).toFixed(1)}k`
   return n.toLocaleString()
-}
-
-/**
- * Sets `ignore` on the given nodes and recalculates `link.ignore` across
- * touching links so a link is ignored iff either endpoint is ignored.
- */
-export function setNodesIgnored(
-  targetNodes: Iterable<XNode>,
-  ignored: boolean,
-  nodesById: Record<number, XNode>,
-): void {
-  const touchedLinks = new Set<XLink>()
-  for (const node of targetNodes) {
-    node.ignore = ignored
-    for (const link of node.links ?? []) {
-      touchedLinks.add(link)
-    }
-  }
-  for (const link of touchedLinks) {
-    const fromNode = nodesById[getLinkEndpointId(link.from)]
-    const toNode = nodesById[getLinkEndpointId(link.to)]
-    link.ignore = Boolean(fromNode?.ignore || toNode?.ignore)
-  }
 }

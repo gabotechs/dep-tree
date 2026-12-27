@@ -1,127 +1,148 @@
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronsUpDown,
+  Eye,
+  EyeOff,
+  Folder,
+  FolderOpen,
+  PanelLeft,
+  Search,
+  X,
+} from 'lucide-react'
 import type React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { HSVtoRGB } from '../@utils/HSVtoRGB.ts'
 import { useDismiss } from '../@utils/useDismiss.ts'
-import { useForceUpdate } from '../@utils/useForceUpdate.ts'
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  ChevronsUpDownIcon,
-  DepTreeLogo,
-  EyeIcon,
-  EyeOffIcon,
-  FileTypeBadge,
-  FolderIcon,
-  FolderOpenIcon,
-  PanelLeftIcon,
-  SearchIcon,
-  XIcon,
-} from '../components/Icons.tsx'
+import { DepTreeLogo, FileTypeBadge } from '../components/Icons.tsx'
 import { FileTree } from '../FileTree.ts'
 import {
   getNodeDisplayPath,
   getNodeRgba,
   type NodeRelations,
   searchFileNodes,
-  setNodesIgnored,
 } from '../graphHelpers.ts'
 import type { XNode } from '../XGraph.ts'
-import { FolderState } from './FolderState.ts'
 import './Explorer.css'
 
 const ID_PREFIX = '__explorer_'
 
-enum TAGS {
-  SELECTED = 's',
-  HIGHLIGHTED = 'h',
-  EXPANDED = 'x',
-  IGNORE = 'i',
+type HighlightKind = 'import' | 'dependent' | 'both'
+
+function collectSubTrees(tree: FileTree<XNode>, out: FileTree<XNode>[] = []): FileTree<XNode>[] {
+  out.push(tree)
+  for (const child of tree.subTrees.values()) collectSubTrees(child, out)
+  return out
 }
 
-enum VALUES {
-  IMPORT = 'import',
-  DEPENDENT = 'dependent',
-  BOTH = 'both',
-  YES = 'y',
+function getFolderColor(tree: FileTree<XNode>): string {
+  const { h, s, v } = tree.__data?.__color ?? { h: 0, s: 0, v: 1 }
+  const [r, g, b] = HSVtoRGB(h, s, v)
+  return `rgb(${r}, ${g}, ${b})`
+}
+
+function isFolderIgnored(folder: FileTree<XNode>, ignoredNodeIds: ReadonlySet<number>): boolean {
+  let hasLeaf = false
+  for (const leaf of folder.iterLeafs()) {
+    hasLeaf = true
+    if (!ignoredNodeIds.has(leaf.id)) return false
+  }
+  return hasLeaf
 }
 
 export interface ExplorerProps {
   fileTree: FileTree<XNode>
   fileNodes: XNode[]
-  nodesById: Record<number, XNode>
   selected?: XNode
   selectedRelations?: NodeRelations
-  ignoredCount: number
+  ignoredNodeIds: ReadonlySet<number>
   isOpen: boolean
   searchInputRef?: React.RefObject<HTMLInputElement | null>
   onToggleOpen: () => void
   onOpenSearch: () => void
   onSelectNode?: (node: XNode) => void
-  onNodesMutated?: () => void
-  onResetIgnored?: () => void
+  onToggleNodesIgnored: (nodes: Iterable<XNode>, ignored: boolean) => void
+  onResetIgnored: () => void
 }
 
 export function Explorer({
   fileTree,
   fileNodes,
-  nodesById,
   selected,
   selectedRelations,
-  ignoredCount,
+  ignoredNodeIds,
   isOpen,
   searchInputRef,
   onToggleOpen,
   onOpenSearch,
   onSelectNode,
-  onNodesMutated,
+  onToggleNodesIgnored,
   onResetIgnored,
 }: ExplorerProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [contextMenuProps, setContextMenuProps] = useState<ContextMenuProps>()
-  const [allExpanded, setAllExpanded] = useState(false)
+  const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<FileTree<XNode>>>(
+    () => new Set([fileTree]),
+  )
 
-  const folderState = useMemo(() => {
-    const state = FolderState.fromFileTree(fileTree)
-    const stripped = state.name.replace(`${FileTree.ROOT_NAME}/`, '')
+  const allFolders = useMemo(() => collectSubTrees(fileTree), [fileTree])
+  const allExpanded = allFolders.every((folder) => expandedFolders.has(folder))
+
+  const rootName = useMemo(() => {
+    const stripped = fileTree.name.replace(`${FileTree.ROOT_NAME}/`, '')
     const segments = stripped.split('/').filter(Boolean)
-    state.name = segments[segments.length - 1] ?? (stripped || 'root')
-    state.tag(TAGS.EXPANDED, VALUES.YES)
-    return state
+    return segments[segments.length - 1] ?? (stripped || 'root')
   }, [fileTree])
 
-  useEffect(() => {
-    folderState.untagAll(TAGS.SELECTED)
-    if (selected !== undefined) {
-      const names = FileTree.parentFolders(selected)
-      names.shift()
-      folderState.tagRecursive(names, TAGS.EXPANDED, VALUES.YES)
-      names.push(selected.fileName)
-      folderState.tagRecursive(names, TAGS.SELECTED, VALUES.YES)
-      setTimeout(
-        () =>
-          document
-            .getElementById(ID_PREFIX + selected.id.toString())
-            ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }),
-        60,
-      )
+  const selectedAncestors = useMemo(() => {
+    const ancestors = new Set<FileTree<XNode>>()
+    let curr = selected?.__parent
+    while (curr) {
+      ancestors.add(curr)
+      curr = curr.__parent
     }
+    return ancestors
+  }, [selected])
 
-    folderState.untagAll(TAGS.HIGHLIGHTED)
-    if (selected && selectedRelations) {
-      const tagRelated = (node: XNode, tagValue: VALUES) => {
-        const names = FileTree.parentFolders(node)
-        names.shift()
-        folderState.tagRecursive(names, TAGS.EXPANDED, VALUES.YES)
-        names.push(node.fileName)
-        folderState.tagRecursive(names, TAGS.HIGHLIGHTED, tagValue)
-      }
-      for (const item of selectedRelations.imports) {
-        tagRelated(item.node, item.isMutual ? VALUES.BOTH : VALUES.IMPORT)
-      }
-      for (const item of selectedRelations.importedBy) {
-        if (!item.isMutual) tagRelated(item.node, VALUES.DEPENDENT)
-      }
+  const highlightByNodeId = useMemo(() => {
+    const map = new Map<number, HighlightKind>()
+    if (!selectedRelations) return map
+    for (const item of selectedRelations.imports) {
+      map.set(item.node.id, item.isMutual ? 'both' : 'import')
     }
-  }, [folderState, selected, selectedRelations])
+    for (const item of selectedRelations.importedBy) {
+      if (!item.isMutual) map.set(item.node.id, 'dependent')
+    }
+    return map
+  }, [selectedRelations])
+
+  useEffect(() => {
+    if (!selected) return
+    setExpandedFolders((prev) => {
+      const next = new Set(prev)
+      const addAncestors = (node: XNode) => {
+        let curr = node.__parent
+        while (curr) {
+          next.add(curr)
+          curr = curr.__parent
+        }
+      }
+      addAncestors(selected)
+      if (selectedRelations) {
+        for (const item of selectedRelations.imports) addAncestors(item.node)
+        for (const item of selectedRelations.importedBy) addAncestors(item.node)
+      }
+      return next.size === prev.size ? prev : next
+    })
+    const timer = setTimeout(
+      () =>
+        document
+          .getElementById(ID_PREFIX + selected.id.toString())
+          ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }),
+      60,
+    )
+    return () => clearTimeout(timer)
+  }, [selected, selectedRelations])
 
   const searchResults = useMemo(
     () => searchFileNodes(fileNodes, searchQuery),
@@ -129,30 +150,25 @@ export function Explorer({
   )
 
   function handleToggleExpandAll() {
-    if (allExpanded) {
-      folderState.untagAllFolders(TAGS.EXPANDED)
-      folderState.tag(TAGS.EXPANDED, VALUES.YES)
-      setAllExpanded(false)
-    } else {
-      folderState.tagAllFolders(TAGS.EXPANDED, VALUES.YES)
-      setAllExpanded(true)
-    }
+    setExpandedFolders(allExpanded ? new Set([fileTree]) : new Set(allFolders))
   }
 
-  function handleToggleFolderIgnore(targetFolder: FolderState<XNode>) {
-    const shouldIgnore = !targetFolder.tags[TAGS.IGNORE]
-    setNodesIgnored(targetFolder.allFiles(), shouldIgnore, nodesById)
-    if (shouldIgnore) {
-      targetFolder.tagAll(TAGS.IGNORE, VALUES.YES)
-    } else {
-      targetFolder.untagAll(TAGS.IGNORE)
-    }
-    onNodesMutated?.()
+  function handleToggleFolderExpand(folder: FileTree<XNode>, expandSubtree = false) {
+    setExpandedFolders((prev) => {
+      const next = new Set(prev)
+      if (next.has(folder)) {
+        for (const sub of collectSubTrees(folder)) next.delete(sub)
+      } else if (expandSubtree) {
+        for (const sub of collectSubTrees(folder)) next.add(sub)
+      } else {
+        next.add(folder)
+      }
+      return next
+    })
   }
 
-  function handleResetIgnored() {
-    folderState.untagAll(TAGS.IGNORE)
-    onResetIgnored?.()
+  function handleToggleFolderIgnore(folder: FileTree<XNode>) {
+    onToggleNodesIgnored(folder.iterLeafs(), !isFolderIgnored(folder, ignoredNodeIds))
   }
 
   if (!isOpen) {
@@ -166,7 +182,7 @@ export function Explorer({
         >
           <DepTreeLogo className="w-4 h-4 text-[#118eb7]" />
           <span className="text-xs font-semibold tracking-tight">dep-tree</span>
-          <PanelLeftIcon className="w-3.5 h-3.5 text-slate-400 ml-0.5" />
+          <PanelLeft className="w-3.5 h-3.5 text-slate-400 ml-0.5" />
         </button>
         <span className="w-px h-4 bg-white/10" aria-hidden="true" />
         <button
@@ -175,7 +191,7 @@ export function Explorer({
           title="Search files (/)"
           className="flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors"
         >
-          <SearchIcon className="w-3.5 h-3.5" />
+          <Search className="w-3.5 h-3.5" />
         </button>
       </div>
     )
@@ -203,7 +219,7 @@ export function Explorer({
               title={allExpanded ? 'Collapse all folders' : 'Expand all folders'}
               className="flex items-center justify-center w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors"
             >
-              <ChevronsUpDownIcon className="w-3.5 h-3.5" />
+              <ChevronsUpDown className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
@@ -211,7 +227,7 @@ export function Explorer({
               title="Hide explorer (B)"
               className="flex items-center justify-center w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors"
             >
-              <PanelLeftIcon className="w-3.5 h-3.5" />
+              <PanelLeft className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
@@ -219,7 +235,7 @@ export function Explorer({
         {/* Search bar */}
         <div className="px-2.5 py-2 border-b border-white/[0.07]">
           <div className="relative flex items-center">
-            <SearchIcon className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 pointer-events-none" />
             <input
               ref={searchInputRef}
               type="text"
@@ -244,7 +260,7 @@ export function Explorer({
                 aria-label="Clear search"
                 className="absolute right-2 p-0.5 rounded text-slate-400 hover:text-white"
               >
-                <XIcon className="w-3 h-3" />
+                <X className="w-3 h-3" />
               </button>
             ) : (
               <kbd className="absolute right-2 px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] font-mono text-[10px] text-slate-500 pointer-events-none">
@@ -278,7 +294,7 @@ export function Explorer({
                         isSelected
                           ? 'bg-cyan-500/20 text-white ring-1 ring-inset ring-cyan-400/40'
                           : 'hover:bg-white/[0.06] text-slate-200'
-                      } ${node.ignore ? 'opacity-40' : ''}`}
+                      } ${ignoredNodeIds.has(node.id) ? 'opacity-40' : ''}`}
                       title={getNodeDisplayPath(node)}
                     >
                       <FileTypeBadge fileName={node.fileName} color={color} />
@@ -298,8 +314,15 @@ export function Explorer({
             )
           ) : (
             <ExplorerFolder
-              folderState={folderState}
+              folder={fileTree}
+              displayName={rootName}
               depth={0}
+              expandedFolders={expandedFolders}
+              selectedId={selected?.id}
+              selectedAncestors={selectedAncestors}
+              highlightByNodeId={highlightByNodeId}
+              ignoredNodeIds={ignoredNodeIds}
+              onToggleExpand={handleToggleFolderExpand}
               onSelectNode={onSelectNode}
               onRightClick={setContextMenuProps}
               onToggleIgnore={handleToggleFolderIgnore}
@@ -309,14 +332,14 @@ export function Explorer({
 
         {/* Footer: Legend & hidden reset */}
         <div className="px-3 py-2 border-t border-white/[0.08] bg-black/25 text-[10px] text-slate-400">
-          {ignoredCount > 0 && (
+          {ignoredNodeIds.size > 0 && (
             <div className="flex items-center justify-between mb-1.5 pb-1.5 border-b border-white/[0.07]">
               <span className="text-slate-400">
-                <span className="font-mono text-slate-200">{ignoredCount}</span> hidden
+                <span className="font-mono text-slate-200">{ignoredNodeIds.size}</span> hidden
               </span>
               <button
                 type="button"
-                onClick={handleResetIgnored}
+                onClick={onResetIgnored}
                 className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors"
               >
                 Show all
@@ -343,8 +366,11 @@ export function Explorer({
       {contextMenuProps && (
         <ContextMenu
           {...contextMenuProps}
+          isExpanded={expandedFolders.has(contextMenuProps.folder)}
+          isIgnored={isFolderIgnored(contextMenuProps.folder, ignoredNodeIds)}
           onClose={() => setContextMenuProps(undefined)}
           onToggleIgnore={handleToggleFolderIgnore}
+          onToggleSubtree={(folder) => handleToggleFolderExpand(folder, true)}
         />
       )}
     </>
@@ -354,24 +380,29 @@ export function Explorer({
 interface ContextMenuProps {
   x: number
   y: number
-  folderState: FolderState<XNode>
+  folder: FileTree<XNode>
+  displayName: string
 }
 
 function ContextMenu({
   x,
   y,
-  folderState,
+  folder,
+  displayName,
+  isExpanded,
+  isIgnored,
   onClose,
   onToggleIgnore,
+  onToggleSubtree,
 }: ContextMenuProps & {
+  isExpanded: boolean
+  isIgnored: boolean
   onClose: () => void
-  onToggleIgnore: (folderState: FolderState<XNode>) => void
+  onToggleIgnore: (folder: FileTree<XNode>) => void
+  onToggleSubtree: (folder: FileTree<XNode>) => void
 }) {
   const menuRef = useRef<HTMLDivElement>(null)
   useDismiss(menuRef, onClose)
-
-  const isIgnored = Boolean(folderState.tags[TAGS.IGNORE])
-  const isExpanded = Boolean(folderState.tags[TAGS.EXPANDED])
 
   return (
     <div
@@ -381,25 +412,25 @@ function ContextMenu({
       style={{ top: y, left: x }}
     >
       <div className="px-2.5 py-1 text-[10px] font-mono text-slate-500 truncate max-w-[200px] border-b border-white/[0.07] mb-1">
-        {folderState.name}/
+        {displayName}/
       </div>
       <button
         type="button"
         role="menuitem"
         onClick={() => {
-          onToggleIgnore(folderState)
+          onToggleIgnore(folder)
           onClose()
         }}
         className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left transition-colors"
       >
         {isIgnored ? (
           <>
-            <EyeIcon className="w-3.5 h-3.5 text-cyan-400" />
+            <Eye className="w-3.5 h-3.5 text-cyan-400" />
             <span>Show folder</span>
           </>
         ) : (
           <>
-            <EyeOffIcon className="w-3.5 h-3.5 text-slate-400" />
+            <EyeOff className="w-3.5 h-3.5 text-slate-400" />
             <span>Hide folder</span>
           </>
         )}
@@ -408,16 +439,12 @@ function ContextMenu({
         type="button"
         role="menuitem"
         onClick={() => {
-          if (isExpanded) {
-            folderState.untagAllFolders(TAGS.EXPANDED)
-          } else {
-            folderState.tagAllFolders(TAGS.EXPANDED, VALUES.YES)
-          }
+          onToggleSubtree(folder)
           onClose()
         }}
         className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left transition-colors"
       >
-        <ChevronsUpDownIcon className="w-3.5 h-3.5 text-slate-400" />
+        <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400" />
         <span>{isExpanded ? 'Collapse subtree' : 'Expand subtree'}</span>
       </button>
     </div>
@@ -425,43 +452,47 @@ function ContextMenu({
 }
 
 interface ExplorerFolderProps {
-  folderState: FolderState<XNode>
+  folder: FileTree<XNode>
+  displayName: string
   depth: number
+  expandedFolders: ReadonlySet<FileTree<XNode>>
+  selectedId?: number
+  selectedAncestors: ReadonlySet<FileTree<XNode>>
+  highlightByNodeId: ReadonlyMap<number, HighlightKind>
+  ignoredNodeIds: ReadonlySet<number>
+  onToggleExpand: (folder: FileTree<XNode>) => void
   onSelectNode?: (node: XNode) => void
   onRightClick?: (props: ContextMenuProps) => void
-  onToggleIgnore: (folderState: FolderState<XNode>) => void
+  onToggleIgnore: (folder: FileTree<XNode>) => void
 }
 
 function ExplorerFolder({
-  folderState,
+  folder,
+  displayName,
   depth,
+  expandedFolders,
+  selectedId,
+  selectedAncestors,
+  highlightByNodeId,
+  ignoredNodeIds,
+  onToggleExpand,
   onSelectNode,
   onRightClick,
   onToggleIgnore,
 }: ExplorerFolderProps) {
-  const [, forceUpdate] = useForceUpdate()
-
-  useEffect(() => folderState.registerListener('update', forceUpdate), [folderState, forceUpdate])
-
-  const isExpanded = Boolean(folderState.tags[TAGS.EXPANDED])
-  const isIgnored = Boolean(folderState.tags[TAGS.IGNORE])
-  const hasSelectedDescendant = folderState.tags[TAGS.SELECTED] === VALUES.YES
+  const isExpanded = expandedFolders.has(folder)
+  const isIgnored = isFolderIgnored(folder, ignoredNodeIds)
+  const hasSelectedDescendant = selectedAncestors.has(folder)
+  const color = getFolderColor(folder)
 
   function handleContextMenu(e: React.MouseEvent<HTMLButtonElement>) {
     e.preventDefault()
     onRightClick?.({
-      folderState,
+      folder,
+      displayName,
       x: e.clientX,
       y: e.clientY,
     })
-  }
-
-  function handleToggleExpand() {
-    if (isExpanded) {
-      folderState.untagAllFolders(TAGS.EXPANDED)
-    } else {
-      folderState.tag(TAGS.EXPANDED, VALUES.YES)
-    }
   }
 
   return (
@@ -476,35 +507,35 @@ function ExplorerFolder({
       >
         <button
           type="button"
-          onClick={handleToggleExpand}
+          onClick={() => onToggleExpand(folder)}
           onContextMenu={handleContextMenu}
           className="flex items-center gap-1.5 flex-1 min-w-0 py-1 text-left cursor-pointer"
         >
           <span className="text-slate-500 shrink-0">
             {isExpanded ? (
-              <ChevronDownIcon className="w-3 h-3" />
+              <ChevronDown className="w-3 h-3" />
             ) : (
-              <ChevronRightIcon className="w-3 h-3" />
+              <ChevronRight className="w-3 h-3" />
             )}
           </span>
           {isExpanded ? (
-            <FolderOpenIcon className="w-3.5 h-3.5 shrink-0" style={{ color: folderState.color }} />
+            <FolderOpen className="w-3.5 h-3.5 shrink-0" style={{ color }} />
           ) : (
-            <FolderIcon className="w-3.5 h-3.5 shrink-0" style={{ color: folderState.color }} />
+            <Folder className="w-3.5 h-3.5 shrink-0" fill="currentColor" style={{ color }} />
           )}
-          <span className="text-xs font-mono truncate flex-1" title={folderState.name}>
-            {folderState.name}
+          <span className="text-xs font-mono truncate flex-1" title={displayName}>
+            {displayName}
           </span>
         </button>
         <button
           type="button"
-          onClick={() => onToggleIgnore(folderState)}
+          onClick={() => onToggleIgnore(folder)}
           title={isIgnored ? 'Show folder in graph' : 'Hide folder from graph'}
           className={`p-1 rounded hover:bg-white/10 text-slate-400 hover:text-white transition-opacity shrink-0 ${
             isIgnored ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
           }`}
         >
-          {isIgnored ? <EyeOffIcon className="w-3 h-3" /> : <EyeIcon className="w-3 h-3" />}
+          {isIgnored ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
         </button>
       </div>
 
@@ -515,23 +546,32 @@ function ExplorerFolder({
             className="pointer-events-none absolute top-0 bottom-1 w-px bg-white/[0.06]"
             style={{ left: `${depth * 12 + 12}px` }}
           />
-          {[...folderState.folders.values()].map((folder) => (
+          {[...folder.subTrees.values()].map((subFolder) => (
             <ExplorerFolder
-              key={folder.name}
-              folderState={folder}
+              key={subFolder.name}
+              folder={subFolder}
+              displayName={subFolder.name}
               depth={depth + 1}
+              expandedFolders={expandedFolders}
+              selectedId={selectedId}
+              selectedAncestors={selectedAncestors}
+              highlightByNodeId={highlightByNodeId}
+              ignoredNodeIds={ignoredNodeIds}
+              onToggleExpand={onToggleExpand}
               onSelectNode={onSelectNode}
               onRightClick={onRightClick}
               onToggleIgnore={onToggleIgnore}
             />
           ))}
-          {[...folderState.files.values()].map((file) => (
+          {[...folder.leafs.values()].map((file) => (
             <FileRow
               key={file.id}
               file={file}
               depth={depth + 1}
-              logoColor={folderState.color}
-              tags={folderState.fileTags[file.fileName]}
+              logoColor={color}
+              isSelected={selectedId === file.id}
+              highlight={highlightByNodeId.get(file.id)}
+              isIgnored={ignoredNodeIds.has(file.id)}
               onClick={() => onSelectNode?.(file)}
             />
           ))}
@@ -545,29 +585,29 @@ function FileRow({
   file,
   depth,
   logoColor,
-  tags,
+  isSelected,
+  highlight,
+  isIgnored,
   onClick,
 }: {
   file: XNode
   depth: number
   logoColor: string
-  tags?: Record<string, string>
+  isSelected: boolean
+  highlight?: HighlightKind
+  isIgnored: boolean
   onClick: () => void
 }) {
-  const isSelected = tags?.[TAGS.SELECTED] === VALUES.YES
-  const highlight = tags?.[TAGS.HIGHLIGHTED]
-  const isIgnored = Boolean(file.ignore)
-
   let rowClass = 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
   let indicator: React.ReactNode = null
 
-  if (highlight === VALUES.IMPORT) {
+  if (highlight === 'import') {
     rowClass = 'bg-emerald-500/[0.13] text-emerald-100 hover:bg-emerald-500/[0.2]'
     indicator = <FlowIndicator dir="out" />
-  } else if (highlight === VALUES.DEPENDENT) {
+  } else if (highlight === 'dependent') {
     rowClass = 'bg-amber-500/[0.13] text-amber-100 hover:bg-amber-500/[0.2]'
     indicator = <FlowIndicator dir="in" />
-  } else if (highlight === VALUES.BOTH) {
+  } else if (highlight === 'both') {
     rowClass = 'bg-rose-500/[0.16] text-rose-100 hover:bg-rose-500/[0.24]'
     indicator = <FlowIndicator dir="both" />
   }

@@ -1,3 +1,4 @@
+import { RotateCcw, Sparkles, X } from 'lucide-react'
 import { useState } from 'react'
 import {
   DEFAULT_SETTINGS,
@@ -6,7 +7,6 @@ import {
   SLIDER_SECTIONS,
   type SliderSettingConfig,
 } from '../settings.ts'
-import { RotateCcwIcon, SparklesIcon, XIcon } from './Icons.tsx'
 
 export interface SettingsDrawerProps {
   settings: GraphSettings
@@ -50,7 +50,7 @@ export function SettingsDrawer({
           title="Close settings (Esc)"
           className="p-1 -mr-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors"
         >
-          <XIcon className="w-4 h-4" />
+          <X className="w-4 h-4" />
         </button>
       </div>
 
@@ -131,7 +131,7 @@ export function SettingsDrawer({
           onClick={onReheat}
           className="flex-1 flex items-center justify-center gap-1.5 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 border border-white/[0.09] text-xs font-medium transition-colors"
         >
-          <SparklesIcon className="w-3.5 h-3.5 text-cyan-400" />
+          <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
           <span>Reheat</span>
         </button>
         <button
@@ -140,7 +140,7 @@ export function SettingsDrawer({
           disabled={modifiedCount === 0}
           className="flex-1 flex items-center justify-center gap-1.5 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-35 disabled:pointer-events-none text-slate-200 border border-white/[0.09] text-xs font-medium transition-colors"
         >
-          <RotateCcwIcon className="w-3.5 h-3.5" />
+          <RotateCcw className="w-3.5 h-3.5" />
           <span>Reset</span>
         </button>
       </div>

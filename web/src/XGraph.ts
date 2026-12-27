@@ -6,7 +6,6 @@ import type { Graph, Link, Node } from './types.ts'
 export interface XLink extends Link {
   isDir?: boolean
   isPackage?: boolean
-  ignore?: boolean
 }
 
 export interface XNode extends Node, ColoredFileLeaf {
@@ -17,7 +16,7 @@ export interface XNode extends Node, ColoredFileLeaf {
   z?: number
   isDir?: boolean
   isPackage?: boolean
-  ignore?: boolean
+  __parent?: FileTree<XNode>
 }
 
 export interface XGraph extends Graph {

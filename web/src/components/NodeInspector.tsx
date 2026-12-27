@@ -1,18 +1,13 @@
+import { ArrowDownLeft, ArrowUpRight, Crosshair, RefreshCw, X } from 'lucide-react'
 import { useState } from 'react'
 import { getNodeDisplayPath, getNodeRgba, type NodeRelations } from '../graphHelpers.ts'
 import type { XNode } from '../XGraph.ts'
-import {
-  ArrowDownLeftIcon,
-  ArrowUpRightIcon,
-  CycleIcon,
-  FileTypeBadge,
-  FocusTargetIcon,
-  XIcon,
-} from './Icons.tsx'
+import { FileTypeBadge } from './Icons.tsx'
 
 export interface NodeInspectorProps {
   node: XNode
   relations: NodeRelations
+  isIgnored: boolean
   onClose: () => void
   onFocusNode: (node: XNode) => void
   onSelectNode: (node: XNode) => void
@@ -23,20 +18,14 @@ type InspectorTab = 'imports' | 'importedBy'
 export function NodeInspector({
   node,
   relations,
+  isIgnored,
   onClose,
   onFocusNode,
   onSelectNode,
 }: NodeInspectorProps) {
-  const [preferredTab, setPreferredTab] = useState<InspectorTab>('imports')
-
-  const activeTab: InspectorTab =
-    preferredTab === 'imports' && relations.imports.length === 0 && relations.importedBy.length > 0
-      ? 'importedBy'
-      : preferredTab === 'importedBy' &&
-          relations.importedBy.length === 0 &&
-          relations.imports.length > 0
-        ? 'imports'
-        : preferredTab
+  const [activeTab, setActiveTab] = useState<InspectorTab>(() =>
+    relations.imports.length === 0 && relations.importedBy.length > 0 ? 'importedBy' : 'imports',
+  )
 
   const accentColor = getNodeRgba(node, 1)
   const items = activeTab === 'imports' ? relations.imports : relations.importedBy
@@ -71,7 +60,7 @@ export function NodeInspector({
             title="Close inspector (Esc)"
             className="p-1 -mr-1 -mt-0.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors shrink-0"
           >
-            <XIcon className="w-4 h-4" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -96,11 +85,11 @@ export function NodeInspector({
           )}
           {relations.cyclicCount > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-400/30 text-[10px] font-medium">
-              <CycleIcon className="w-2.5 h-2.5" />
+              <RefreshCw className="w-2.5 h-2.5" />
               {relations.cyclicCount} {relations.cyclicCount === 1 ? 'cycle' : 'cycles'}
             </span>
           )}
-          {node.ignore && (
+          {isIgnored && (
             <span className="px-2 py-0.5 rounded-md bg-slate-500/20 text-slate-300 border border-slate-400/25 text-[10px] font-medium">
               Hidden
             </span>
@@ -139,7 +128,7 @@ export function NodeInspector({
           onClick={() => onFocusNode(node)}
           className="w-full flex items-center justify-center gap-1.5 h-8 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-400/25 text-xs font-medium transition-colors"
         >
-          <FocusTargetIcon className="w-3.5 h-3.5" />
+          <Crosshair className="w-3.5 h-3.5" />
           <span>Focus camera</span>
         </button>
       </div>
@@ -148,27 +137,27 @@ export function NodeInspector({
       <div className="flex p-1.5 gap-1 border-b border-white/[0.08] bg-black/20">
         <button
           type="button"
-          onClick={() => setPreferredTab('imports')}
+          onClick={() => setActiveTab('imports')}
           className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
             activeTab === 'imports'
               ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-inset ring-emerald-400/30'
               : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
           }`}
         >
-          <ArrowUpRightIcon className="w-3.5 h-3.5" />
+          <ArrowUpRight className="w-3.5 h-3.5" />
           <span>Imports</span>
           <span className="font-mono text-[10px] opacity-80">({relations.imports.length})</span>
         </button>
         <button
           type="button"
-          onClick={() => setPreferredTab('importedBy')}
+          onClick={() => setActiveTab('importedBy')}
           className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
             activeTab === 'importedBy'
               ? 'bg-amber-500/15 text-amber-300 ring-1 ring-inset ring-amber-400/30'
               : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
           }`}
         >
-          <ArrowDownLeftIcon className="w-3.5 h-3.5" />
+          <ArrowDownLeft className="w-3.5 h-3.5" />
           <span>Imported by</span>
           <span className="font-mono text-[10px] opacity-80">({relations.importedBy.length})</span>
         </button>

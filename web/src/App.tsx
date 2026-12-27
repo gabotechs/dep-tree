@@ -8,7 +8,6 @@ import ForceGraph, {
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 // @ts-expect-error three/examples/jsm lacks type declarations in this project
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
-import { useForceUpdate } from './@utils/useForceUpdate.ts'
 import { DragOverlay, FileDropScreen } from './components/FileDropScreen.tsx'
 import { NodeInspector } from './components/NodeInspector.tsx'
 import { SettingsDrawer } from './components/SettingsDrawer.tsx'
@@ -22,9 +21,9 @@ import {
   getNodeDisplayPath,
   getNodeRelations,
   getNodeRgba,
+  isLinkIgnored,
   isRealFileLink,
   isRealFileNode,
-  setNodesIgnored,
 } from './graphHelpers.ts'
 import {
   countModifiedSettings,
@@ -92,10 +91,10 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
   const bloomPassRef = useRef<UnrealBloomPass | null>(null)
 
   const [selectedNode, setSelectedNode] = useState<XNode>()
+  const [ignoredNodeIds, setIgnoredNodeIds] = useState<ReadonlySet<number>>(() => new Set())
   const [settings, setSettings] = useState<GraphSettings>(DEFAULT_SETTINGS)
   const [isExplorerOpen, setIsExplorerOpen] = useState(true)
   const [isSettingsOpen, setIsSettingsOpen] = useState(() => Boolean(xGraph.enableGui))
-  const [updateForced, forceUpdate] = useForceUpdate()
 
   const graphRef = useRef<
     ForceGraphMethods<NodeObject<XNode>, LinkObject<XNode, XLink>> | undefined
@@ -112,8 +111,7 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
   const highlightNodes = selectedRelations?.highlightNodes ?? EMPTY_NODES
   const highlightLinks = selectedRelations?.highlightLinks ?? EMPTY_LINKS
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-compute after in-place node.ignore mutations
-  const stats = useMemo(() => computeGraphStats(xGraph), [xGraph, updateForced])
+  const stats = useMemo(() => computeGraphStats(xGraph), [xGraph])
 
   const modifiedSettingsCount = countModifiedSettings(settings)
 
@@ -161,10 +159,16 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
     [selectedNode, centerOnNode],
   )
 
-  const handleResetIgnored = useCallback(() => {
-    setNodesIgnored(fileNodes, false, nodes)
-    forceUpdate()
-  }, [fileNodes, nodes, forceUpdate])
+  const handleToggleNodesIgnored = useCallback((targetNodes: Iterable<XNode>, ignored: boolean) => {
+    setIgnoredNodeIds((prev) => {
+      const next = new Set(prev)
+      for (const node of targetNodes) {
+        if (ignored) next.add(node.id)
+        else next.delete(node.id)
+      }
+      return next
+    })
+  }, [])
 
   const handleBackgroundClick = useCallback(() => {
     const now = Date.now()
@@ -251,7 +255,6 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
   }, [settings.bloomRadius, settings.bloomStrength, settings.bloomThreshold])
 
   // Link force
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reheat after in-place link.ignore mutations
   useEffect(() => {
     graphRef.current
       ?.d3Force('link')
@@ -260,7 +263,7 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
         let f = settings.fileLinkStrength
         if (link.isDir) f = settings.dirLinkStrength
         if (link.isPackage) f = settings.packageLinkStrength
-        if (link.ignore) f = 0
+        if (isLinkIgnored(link, ignoredNodeIds)) f = 0
         const fromNode = nodes[getLinkEndpointId(link.from)]
         const toNode = nodes[getLinkEndpointId(link.to)]
         const minNeighbors = Math.min(
@@ -271,30 +274,29 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
       })
     graphRef.current?.d3ReheatSimulation()
   }, [
+    ignoredNodeIds,
     nodes,
     settings.dirLinkStrength,
     settings.fileLinkStrength,
     settings.linkDistance,
     settings.packageLinkStrength,
-    updateForced,
   ])
 
   // Charge (repulsion) force
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reheat after in-place node.ignore mutations
   useEffect(() => {
     graphRef.current?.d3Force('charge')?.strength((node: XNode) => {
       let f = settings.fileNodeRepulsion
       if (node.isDir) f = settings.dirNodeRepulsion
       if (node.isPackage) f = settings.packageNodeRepulsion
-      if (node.ignore) f = 0
+      if (ignoredNodeIds.has(node.id)) f = 0
       return -f
     })
     graphRef.current?.d3ReheatSimulation()
   }, [
+    ignoredNodeIds,
     settings.dirNodeRepulsion,
     settings.fileNodeRepulsion,
     settings.packageNodeRepulsion,
-    updateForced,
   ])
 
   // Suppress sub-threshold pointer jitter while pressed so slight mouse movement
@@ -347,31 +349,29 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
     return () => clearTimeout(timer)
   }, [zoomToFit])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: new callback identity forces three-forcegraph to refresh materials after in-place node.ignore mutations
   const colorNode = useCallback(
     (node: XNode) => {
       let alpha = settings.nodeAlpha
       if (highlightNodes.size > 0 && !highlightNodes.has(node)) {
         alpha = settings.unselectedNodeAlpha
       }
-      if (node.ignore) {
+      if (ignoredNodeIds.has(node.id)) {
         alpha = settings.ignoredNodeAlpha
       }
       return getNodeRgba(node, alpha)
     },
     [
       highlightNodes,
+      ignoredNodeIds,
       settings.ignoredNodeAlpha,
       settings.nodeAlpha,
       settings.unselectedNodeAlpha,
-      updateForced,
     ],
   )
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: new callback identity forces three-forcegraph to refresh materials after in-place link.ignore mutations
   const colorLink = useCallback(
     (link: XLink) => {
-      if (link.ignore) {
+      if (isLinkIgnored(link, ignoredNodeIds)) {
         return `rgba(226, 232, 240, ${settings.ignoredLinkAlpha})`
       }
       let alpha = settings.linkAlpha
@@ -392,20 +392,20 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
     },
     [
       highlightLinks,
+      ignoredNodeIds,
       selectedNode,
       settings.highlightCycles,
       settings.ignoredLinkAlpha,
       settings.linkAlpha,
       settings.unselectedLinkAlpha,
-      updateForced,
     ],
   )
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: new callback identity forces three-forcegraph to refresh links after in-place link.ignore mutations
   const isHighlightedLink = useCallback(
     (link: XLink) =>
-      !link.ignore && (highlightLinks.has(link) || (link.isCyclic && settings.highlightCycles)),
-    [highlightLinks, settings.highlightCycles, updateForced],
+      !isLinkIgnored(link, ignoredNodeIds) &&
+      (highlightLinks.has(link) || (link.isCyclic && settings.highlightCycles)),
+    [highlightLinks, ignoredNodeIds, settings.highlightCycles],
   )
 
   const linkWidth = useCallback(
@@ -508,17 +508,16 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
       <Explorer
         fileTree={fileTree}
         fileNodes={fileNodes}
-        nodesById={nodes}
         selected={selectedNode}
         selectedRelations={selectedRelations}
-        ignoredCount={stats.ignoredCount}
+        ignoredNodeIds={ignoredNodeIds}
         isOpen={isExplorerOpen}
         searchInputRef={searchInputRef}
         onToggleOpen={() => setIsExplorerOpen((prev) => !prev)}
         onOpenSearch={openSearch}
         onSelectNode={handleNodeClick}
-        onNodesMutated={forceUpdate}
-        onResetIgnored={handleResetIgnored}
+        onToggleNodesIgnored={handleToggleNodesIgnored}
+        onResetIgnored={() => setIgnoredNodeIds(new Set())}
       />
 
       <Toolbar
@@ -546,8 +545,10 @@ function GraphExplorer({ graphData }: { graphData: Graph }) {
         selectedNode &&
         selectedRelations && (
           <NodeInspector
+            key={selectedNode.id}
             node={selectedNode}
             relations={selectedRelations}
+            isIgnored={ignoredNodeIds.has(selectedNode.id)}
             onClose={() => setSelectedNode(undefined)}
             onFocusNode={centerOnNode}
             onSelectNode={handleNodeClick}

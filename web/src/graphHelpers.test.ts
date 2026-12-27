@@ -3,9 +3,9 @@ import {
   computeGraphStats,
   escapeHtml,
   getNodeRelations,
+  isLinkIgnored,
   isRealFileNode,
   searchFileNodes,
-  setNodesIgnored,
 } from './graphHelpers.ts'
 import type { Graph, Node } from './types.ts'
 import { buildXGraph, type XNode } from './XGraph.ts'
@@ -54,15 +54,13 @@ function sampleGraph(): Graph {
 
 describe('graphHelpers', () => {
   test('computeGraphStats ignores virtual dir/package nodes and links', () => {
-    const { xGraph, nodes } = buildXGraph(sampleGraph())
-    nodes[4].ignore = true
+    const { xGraph } = buildXGraph(sampleGraph())
 
     expect(computeGraphStats(xGraph)).toEqual({
       fileCount: 6,
       linkCount: 4,
       cycleCount: 1,
       totalLoc: 350,
-      ignoredCount: 1,
     })
   })
 
@@ -108,25 +106,18 @@ describe('graphHelpers', () => {
     )
   })
 
-  test('setNodesIgnored keeps links ignored while either endpoint stays ignored', () => {
+  test('isLinkIgnored is true iff either endpoint is ignored (IDs or mutated node objects)', () => {
     const { xGraph, nodes } = buildXGraph(sampleGraph())
     const link2To3 = xGraph.links.find((l) => l.from === 2 && l.to === 3)
     if (!link2To3) throw new Error('expected link 2 -> 3')
+
+    expect(isLinkIgnored(link2To3, new Set())).toBe(false)
+    expect(isLinkIgnored(link2To3, new Set([2]))).toBe(true)
+
     ;(link2To3 as unknown as { from: XNode; to: XNode }).from = nodes[2]
     ;(link2To3 as unknown as { from: XNode; to: XNode }).to = nodes[3]
 
-    setNodesIgnored([nodes[2], nodes[3]], true, nodes)
-    expect(nodes[2].ignore).toBe(true)
-    expect(nodes[3].ignore).toBe(true)
-    expect(link2To3.ignore).toBe(true)
-
-    // Un-ignoring only node 2 keeps link 2->3 ignored because node 3 is still ignored
-    setNodesIgnored([nodes[2]], false, nodes)
-    expect(nodes[2].ignore).toBe(false)
-    expect(link2To3.ignore).toBe(true)
-
-    // Un-ignoring node 3 restores link 2->3
-    setNodesIgnored([nodes[3]], false, nodes)
-    expect(link2To3.ignore).toBe(false)
+    expect(isLinkIgnored(link2To3, new Set([3]))).toBe(true)
+    expect(isLinkIgnored(link2To3, new Set([1]))).toBe(false)
   })
 })

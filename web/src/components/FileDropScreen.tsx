@@ -1,12 +1,13 @@
+import { CloudUpload } from 'lucide-react'
 import type React from 'react'
 import { useRef } from 'react'
-import { DepTreeLogo, UploadCloudIcon } from './Icons.tsx'
+import { DepTreeLogo } from './Icons.tsx'
 
 export function DragOverlay() {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#03050c]/85 backdrop-blur-md pointer-events-none">
       <div className="flex flex-col items-center gap-3 px-10 py-8 rounded-2xl border-2 border-dashed border-cyan-400/60 bg-cyan-950/20 shadow-[0_0_60px_rgba(17,142,183,0.25)]">
-        <UploadCloudIcon className="w-10 h-10 text-cyan-400" />
+        <CloudUpload className="w-10 h-10 text-cyan-400" />
         <p className="text-base font-semibold text-slate-100">Drop dep-tree JSON graph</p>
         <p className="text-xs text-slate-400">Release to render the 3D dependency nebula</p>
       </div>
@@ -52,7 +53,7 @@ export function FileDropScreen({
           className="w-full group flex flex-col items-center justify-center gap-2.5 px-6 py-8 rounded-xl border border-dashed border-white/15 hover:border-cyan-400/50 bg-white/[0.02] hover:bg-cyan-500/[0.06] transition-all cursor-pointer"
         >
           <div className="w-11 h-11 rounded-xl bg-cyan-500/10 border border-cyan-400/20 flex items-center justify-center text-cyan-400 group-hover:scale-105 transition-transform">
-            <UploadCloudIcon className="w-5 h-5" />
+            <CloudUpload className="w-5 h-5" />
           </div>
           <div>
             <p className="text-sm font-medium text-slate-100">Drop a graph JSON file here</p>
