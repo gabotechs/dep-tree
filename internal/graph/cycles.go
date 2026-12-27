@@ -72,22 +72,20 @@ func (g *Graph[T]) RemoveElementaryCycles() []Cycle {
 	return cycles
 }
 
-// RemoveCycles removes all cycles in the graph, giving preference to cycles that start
-// from the provided nodes.
+// RemoveCycles removes all cycles in the graph using deterministic DFS,
+// giving preference to cycles reachable from the provided nodes.
 func (g *Graph[T]) RemoveCycles(nodes []*Node[T]) []Cycle {
-	cycles := make([]Cycle, 0)
+	var cycles []Cycle
+	done := make(map[string]bool)
+	callstack := utils.NewCallStack()
 
-	// First, remove the cycles computed from each entrypoint. This allows
-	// us trim the cycles in a more "controlled way"
 	for _, node := range nodes {
-		for _, cycle := range g.RemoveCyclesStartingFromNode(node) {
-			cycles = append(cycles, cycle)
+		if node != nil {
+			g.removeCyclesStartingFromNode(node, callstack, done, &cycles)
 		}
 	}
-	// Then, remove the cycles computed without taking entrypoints into account.
-	// These are not as nice, as the rule for determining which cycles are trimmed is more arbitrary.
-	for _, cycle := range g.RemoveElementaryCycles() {
-		cycles = append(cycles, cycle)
+	for _, node := range g.AllNodes() {
+		g.removeCyclesStartingFromNode(node, callstack, done, &cycles)
 	}
 	return cycles
 }
