@@ -88,10 +88,23 @@ func Check[T any](
 	return nil
 }
 
+func (c *Config) matchesFrom(key, from string) (bool, error) {
+	if patterns, ok := c.Aliases[key]; ok {
+		for _, p := range patterns {
+			matched, err := utils.GlobstarMatch(p, from)
+			if err != nil || matched {
+				return matched, err
+			}
+		}
+		return false, nil
+	}
+	return utils.GlobstarMatch(key, from)
+}
+
 func (c *Config) whiteListCheck(from, to string, keys []string) (bool, string, error) {
 	for _, k := range keys {
 		rule := c.WhiteList[k]
-		doesMatch, err := utils.GlobstarMatch(k, from)
+		doesMatch, err := c.matchesFrom(k, from)
 		if err != nil {
 			return false, "", err
 		}
@@ -119,7 +132,7 @@ func (c *Config) whiteListCheck(from, to string, keys []string) (bool, string, e
 func (c *Config) blackListCheck(from, to string, keys []string) (bool, string, error) {
 	for _, k := range keys {
 		v := c.BlackList[k]
-		doesMatch, err := utils.GlobstarMatch(k, from)
+		doesMatch, err := c.matchesFrom(k, from)
 		if err != nil {
 			return false, "", err
 		}

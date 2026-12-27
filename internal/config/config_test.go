@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -147,4 +148,13 @@ func TestSampleConfig(t *testing.T) {
 	a := require.New(t)
 	_, err := ParseConfigFromFile("sample-config.yml")
 	a.NoError(err)
+}
+
+func TestParseConfig_CircularAlias(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), ".dep-tree.yml")
+	content := "check:\n  aliases:\n    a:\n      - b\n    b:\n      - a\n"
+	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
+
+	_, err := ParseConfigFromFile(cfgPath)
+	require.ErrorContains(t, err, "circular alias reference: a -> b -> a")
 }
