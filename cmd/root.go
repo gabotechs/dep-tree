@@ -91,7 +91,7 @@ $ dep-tree check`,
 			{"js-workspaces", &cliCfg.Js.Workspaces, &fileCfg.Js.Workspaces},
 			{"python-exclude-conditional-imports", &cliCfg.Python.ExcludeConditionalImports, &fileCfg.Python.ExcludeConditionalImports},
 		} {
-			if !root.PersistentFlags().Changed(a.name) {
+			if root.PersistentFlags().Changed(a.name) {
 				*a.dest = *a.source
 			}
 		}
