@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
@@ -95,4 +96,32 @@ func TestDepTree_RenderStructuredGraph(t *testing.T) {
 			utils.GoldenTest(t, renderOutFile, rendered)
 		})
 	}
+}
+
+func TestDepTree_RenderStructuredDenseDAG(t *testing.T) {
+	// A 40-node complete DAG has 2^39 paths; deduplicating expanded subtrees keeps serialization O(V+E).
+	const n = 40
+	spec := make([][]int, n)
+	for i := 0; i < n; i++ {
+		for j := i + 1; j < n; j++ {
+			spec[i] = append(spec[i], j)
+		}
+	}
+
+	tr, err := NewTree[[]int](
+		[]string{"0"},
+		&graph.TestParser{Spec: spec},
+		func(node *graph.Node[[]int]) string { return node.Id },
+		nil,
+	)
+	require.NoError(t, err)
+
+	rendered, err := tr.RenderStructured()
+	require.NoError(t, err)
+
+	var parsed StructuredTree
+	require.NoError(t, json.Unmarshal([]byte(rendered), &parsed))
+	root, ok := parsed.Tree["0"].(map[string]any)
+	require.True(t, ok)
+	require.Len(t, root, n-1)
 }

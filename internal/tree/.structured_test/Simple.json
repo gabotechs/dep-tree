@@ -10,15 +10,8 @@
         },
         "4": null
       },
-      "2": {
-        "3": {
-          "4": null
-        },
-        "4": null
-      },
-      "3": {
-        "4": null
-      }
+      "2": null,
+      "3": null
     }
   },
   "circularDependencies": [
