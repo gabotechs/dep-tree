@@ -3,55 +3,72 @@ package utils
 import (
 	"errors"
 	"strings"
-
-	"github.com/elliotchance/orderedmap/v2"
 )
 
 type CallStack struct {
-	m *orderedmap.OrderedMap[string, bool]
+	items []string
+	index map[string]int
 }
 
 func NewCallStack() *CallStack {
 	return &CallStack{
-		m: orderedmap.NewOrderedMap[string, bool](),
+		index: make(map[string]int),
 	}
 }
 
 // Push only errors if a cycle is detected.
 func (cs *CallStack) Push(entry string) error {
-	if _, ok := cs.m.Get(entry); ok {
-		msg := "cycle detected:\n"
-		for _, el := range cs.m.Keys() {
-			msg += el + "\n"
+	if _, ok := cs.index[entry]; ok {
+		var sb strings.Builder
+		sb.WriteString("cycle detected:\n")
+		for _, el := range cs.items {
+			sb.WriteString(el)
+			sb.WriteByte('\n')
 		}
-		msg += entry
-		return errors.New(msg)
-	} else {
-		cs.m.Set(entry, true)
-		return nil
+		sb.WriteString(entry)
+		return errors.New(sb.String())
 	}
+	cs.index[entry] = len(cs.items)
+	cs.items = append(cs.items, entry)
+	return nil
+}
+
+// CycleFrom returns the cycle slice starting and ending at entry if entry is
+// already on the stack, without formatting an error string.
+func (cs *CallStack) CycleFrom(entry string) ([]string, bool) {
+	idx, ok := cs.index[entry]
+	if !ok {
+		return nil, false
+	}
+	n := len(cs.items) - idx
+	cycle := make([]string, n+1)
+	copy(cycle, cs.items[idx:])
+	cycle[n] = entry
+	return cycle, true
 }
 
 func (cs *CallStack) Pop() {
-	last := cs.m.Back()
-	if last != nil {
-		cs.m.Delete(last.Key)
+	n := len(cs.items)
+	if n == 0 {
+		return
 	}
+	last := cs.items[n-1]
+	cs.items = cs.items[:n-1]
+	delete(cs.index, last)
 }
 
 func (cs *CallStack) Back() (string, bool) {
-	back := cs.m.Back()
-	if back == nil {
+	n := len(cs.items)
+	if n == 0 {
 		return "", false
-	} else {
-		return back.Key, true
 	}
+	return cs.items[n-1], true
 }
 
 func (cs *CallStack) Stack() []string {
-	return cs.m.Keys()
+	return cs.items
 }
 
 func (cs *CallStack) Hash() string {
-	return strings.Join(cs.m.Keys(), "-")
+	return strings.Join(cs.items, "-")
 }

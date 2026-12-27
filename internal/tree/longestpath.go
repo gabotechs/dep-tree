@@ -20,7 +20,7 @@ func (t *Tree[T]) longestPath(
 	if nodeId == rootId {
 		return 0, nil
 	}
-	var cachedLevelKey = rootId + "-" + nodeId
+	cachedLevelKey := longestPathKey{rootId: rootId, nodeId: nodeId}
 	if cachedLevel, ok := t.longestPathCache[cachedLevelKey]; ok {
 		return cachedLevel, nil
 	}

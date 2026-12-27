@@ -6,11 +6,17 @@ import (
 	"sort"
 
 	"github.com/gabotechs/dep-tree/internal/graph"
+	"github.com/gabotechs/dep-tree/internal/utils"
 )
 
 type NodeWithLevel[T any] struct {
 	*graph.Node[T]
 	Lvl int
+}
+
+type longestPathKey struct {
+	rootId string
+	nodeId string
 }
 
 type Tree[T any] struct {
@@ -21,7 +27,7 @@ type Tree[T any] struct {
 	entrypoint       *graph.Node[T]
 	Nodes            []*NodeWithLevel[T]
 	Cycles           []graph.Cycle
-	longestPathCache map[string]int
+	longestPathCache map[longestPathKey]int
 }
 
 func NewTree[T any](
@@ -59,10 +65,11 @@ func NewTree[T any](
 		entrypoint:       entrypoint,
 		Nodes:            make([]*NodeWithLevel[T], len(allNodes)),
 		Cycles:           cycles,
-		longestPathCache: make(map[string]int),
+		longestPathCache: make(map[longestPathKey]int, len(allNodes)),
 	}
+	stack := utils.NewCallStack()
 	for i, n := range allNodes {
-		lvl, err := tree.longestPath(entrypoint.Id, n.Id, nil)
+		lvl, err := tree.longestPath(entrypoint.Id, n.Id, stack)
 		if err != nil {
 			return nil, err
 		}

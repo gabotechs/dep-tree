@@ -135,10 +135,9 @@ func (g *Graph[T]) RemoveFromToEdge(fromId string, toId string) {
 }
 
 func (g *Graph[T]) AllNodes() []*Node[T] {
-	result := make([]*Node[T], g.nodes.Len())
-	for i, nodeId := range g.nodes.Keys() {
-		node, _ := g.nodes.Get(nodeId)
-		result[i] = node
+	result := make([]*Node[T], 0, g.nodes.Len())
+	for el := g.nodes.Front(); el != nil; el = el.Next() {
+		result = append(result, el.Value)
 	}
 	return result
 }
@@ -156,10 +155,12 @@ func (g *Graph[T]) FromId(id string) []*Node[T] {
 func (g *Graph[T]) from(idHash int64) []*Node[T] {
 	if toNodes, ok := g.fromEdges.Get(idHash); ok {
 		result := make([]*Node[T], toNodes.Len())
-		for i, to := range toNodes.Keys() {
-			if toNode, ok := g.nodes.Get(to); ok {
+		i := 0
+		for el := toNodes.Front(); el != nil; el = el.Next() {
+			if toNode, ok := g.nodes.Get(el.Key); ok {
 				result[i] = toNode
 			}
+			i++
 		}
 		return result
 	} else {
@@ -175,10 +176,12 @@ func (g *Graph[T]) ToId(id string) []*Node[T] {
 func (g *Graph[T]) to(idHash int64) []*Node[T] {
 	if fromNodes, ok := g.toEdges.Get(idHash); ok {
 		result := make([]*Node[T], fromNodes.Len())
-		for i, from := range fromNodes.Keys() {
-			if fromNode, ok := g.nodes.Get(from); ok {
+		i := 0
+		for el := fromNodes.Front(); el != nil; el = el.Next() {
+			if fromNode, ok := g.nodes.Get(el.Key); ok {
 				result[i] = fromNode
 			}
+			i++
 		}
 		return result
 	} else {

@@ -15,43 +15,33 @@ type Cycle struct {
 	Stack []string
 }
 
-func (g *Graph[T]) removeCyclesStartingFromNode(node *Node[T], callstack *utils.CallStack, done map[string]bool) []Cycle {
+func (g *Graph[T]) removeCyclesStartingFromNode(node *Node[T], callstack *utils.CallStack, done map[string]bool, cycles *[]Cycle) {
 	if done[node.Id] {
-		return nil
+		return
 	}
-	err := callstack.Push(node.Id)
-	if err != nil {
+	if stack, ok := callstack.CycleFrom(node.Id); ok {
 		last, _ := callstack.Back()
 		g.RemoveFromToEdge(last, node.Id)
-		var stack []string
-		addFlag := false
-		for _, el := range callstack.Stack() {
-			if el == node.Id {
-				addFlag = true
-			}
-			if addFlag {
-				stack = append(stack, el)
-			}
-		}
-
-		return []Cycle{{
+		*cycles = append(*cycles, Cycle{
 			Cause: [2]string{last, node.Id},
-			Stack: append(stack, node.Id),
-		}}
+			Stack: stack,
+		})
+		return
 	}
-	var cycles []Cycle
+	_ = callstack.Push(node.Id)
 	for _, toNode := range g.FromId(node.Id) {
-		cycles = append(cycles, g.removeCyclesStartingFromNode(toNode, callstack, done)...)
+		g.removeCyclesStartingFromNode(toNode, callstack, done, cycles)
 	}
 	done[node.Id] = true
 	callstack.Pop()
-	return cycles
 }
 
 // RemoveCyclesStartingFromNode removes cycles that appear in order while performing a depth
 // first search from a certain node. Note that this may not remove all cycles in the graph.
 func (g *Graph[T]) RemoveCyclesStartingFromNode(node *Node[T]) []Cycle {
-	return g.removeCyclesStartingFromNode(node, utils.NewCallStack(), map[string]bool{})
+	var cycles []Cycle
+	g.removeCyclesStartingFromNode(node, utils.NewCallStack(), make(map[string]bool), &cycles)
+	return cycles
 }
 
 // RemoveElementaryCycles removes all the elementary cycles in the graph. The result
