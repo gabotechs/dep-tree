@@ -1,37 +1,35 @@
-@keyframes moveLeftRight {
+@keyframes flowOut {
   0% {
-    left: 50%;
+    left: 0%;
     opacity: 0;
   }
-  50% {
-    left: 75%;
+  45% {
     opacity: 1;
   }
   100% {
-    left: 100%;
+    left: calc(100% - 6px);
     opacity: 0;
   }
 }
 
-.animate-left-right {
-  animation: moveLeftRight 500ms linear infinite;
-}
-
-@keyframes moveRightLeft {
+@keyframes flowIn {
   0% {
-    left: 100%;
+    left: calc(100% - 6px);
     opacity: 0;
   }
-  50% {
-    left: 75%;
+  45% {
     opacity: 1;
   }
   100% {
-    left: 50%;
+    left: 0%;
     opacity: 0;
   }
 }
 
-.animate-right-left {
-  animation: moveRightLeft 500ms linear infinite;
+.animate-flow-out {
+  animation: flowOut 900ms ease-in-out infinite;
+}
+
+.animate-flow-in {
+  animation: flowIn 900ms ease-in-out infinite;
 }

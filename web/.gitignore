@@ -11,6 +11,9 @@ node_modules
 !dist
 dist-ssr
 *.local
+test-results
+playwright-report
+*.tsbuildinfo
 
 # Editor directories and files
 .vscode/*

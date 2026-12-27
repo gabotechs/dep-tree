@@ -42,19 +42,29 @@ const VIRTUAL_DIR_MODE: VirtualDirMode = VirtualDirMode.ONLY_ONE
  * - adding Folder and Package nodes
  * - coloring the nodes
  *
- * WARNING: this function mutates the provided graph for performance reasons
+ * Shallow-clones the input nodes/links so repeated calls never mutate the caller's graph.
  */
 export function buildXGraph(graph: Graph) {
+  // Shallow-clone nodes and links so StrictMode double-invocation or re-mounts
+  // never duplicate virtual dir/package nodes or cross-links.
+  const clonedNodes: XNode[] = graph.nodes.map((node) => ({ ...node }))
+  const clonedLinks: XLink[] = graph.links.map((link) => ({ ...link }))
+  const xGraph: XGraph = {
+    ...graph,
+    nodes: clonedNodes,
+    links: clonedLinks,
+  }
+
   // Build a record of nodes. This will be useful across the application for accessing
   // a node given its id in O(1) time.
   const nodes: Record<number, XNode> = {}
-  for (const node of graph.nodes) {
+  for (const node of xGraph.nodes) {
     nodes[node.id] = node
   }
 
   // Build the FileTree with all the nodes.
   const fileTree = FileTree.root<XNode>()
-  for (const node of graph.nodes) {
+  for (const node of xGraph.nodes) {
     fileTree.pushNode(node)
   }
   fileTree.squash()
@@ -78,9 +88,9 @@ export function buildXGraph(graph: Graph) {
       const groupId = hashInt(`__dep_tree_group__${node.group}`)
       if (!(groupId in nodes)) {
         nodes[groupId] = newGroupNode(groupId)
-        graph.nodes.push(nodes[groupId])
+        xGraph.nodes.push(nodes[groupId])
       }
-      graph.links.push(newGroupLink(node.id, groupId))
+      xGraph.links.push(newGroupLink(node.id, groupId))
     }
 
     if (VIRTUAL_DIR_MODE === VirtualDirMode.IGNORE) {
@@ -90,9 +100,9 @@ export function buildXGraph(graph: Graph) {
       const folderId = hashInt(`__dep_tree_folder__${folderName}`)
       if (!(folderId in nodes)) {
         nodes[folderId] = newDirNode(folderId)
-        graph.nodes.push(nodes[folderId])
+        xGraph.nodes.push(nodes[folderId])
       }
-      graph.links.push(newFolderLink(node.id, folderId))
+      xGraph.links.push(newFolderLink(node.id, folderId))
     } else if (VIRTUAL_DIR_MODE === VirtualDirMode.ALL) {
       let acc: string | null = null
       for (const folderName of FileTree.parentFolders(node)) {
@@ -108,17 +118,18 @@ export function buildXGraph(graph: Graph) {
         const folderId = hashInt(`__dep_tree_folder__${folderName}`)
         if (!(folderId in nodes)) {
           nodes[folderId] = newDirNode(folderId)
-          graph.nodes.push(nodes[folderId])
+          xGraph.nodes.push(nodes[folderId])
         }
-        graph.links.push(newFolderLink(node.id, folderId))
+        xGraph.links.push(newFolderLink(node.id, folderId))
       }
     }
   }
 
   // Cross-link nodes and edges. Needed for the rendering library to work.
-  graph.links.forEach((link) => {
+  xGraph.links.forEach((link) => {
     const a = nodes[link.from]
     const b = nodes[link.to]
+    if (!a || !b) return
     a.neighbors ??= []
     b.neighbors ??= []
     a.neighbors.push(b)
@@ -130,7 +141,7 @@ export function buildXGraph(graph: Graph) {
     b.links.push(link)
   })
 
-  return { xGraph: graph as XGraph, nodes, fileTree }
+  return { xGraph, nodes, fileTree }
 }
 
 function newDirNode(id: number): XNode {

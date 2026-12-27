@@ -1,24 +1,29 @@
-import {
-  faGolang,
-  faJs,
-  faPython,
-  faRust,
-  type IconDefinition,
-} from '@fortawesome/free-brands-svg-icons'
-import { faFile, faFolder } from '@fortawesome/free-solid-svg-icons'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type React from 'react'
-import {
-  type CSSProperties,
-  type HTMLProps,
-  type ReactNode,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDismiss } from '../@utils/useDismiss.ts'
 import { useForceUpdate } from '../@utils/useForceUpdate.ts'
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronsUpDownIcon,
+  DepTreeLogo,
+  EyeIcon,
+  EyeOffIcon,
+  FileTypeBadge,
+  FolderIcon,
+  FolderOpenIcon,
+  PanelLeftIcon,
+  SearchIcon,
+  XIcon,
+} from '../components/Icons.tsx'
 import { FileTree } from '../FileTree.ts'
+import {
+  getNodeDisplayPath,
+  getNodeRgba,
+  type NodeRelations,
+  searchFileNodes,
+  setNodesIgnored,
+} from '../graphHelpers.ts'
 import type { XNode } from '../XGraph.ts'
 import { FolderState } from './FolderState.ts'
 import './Explorer.css'
@@ -33,62 +38,54 @@ enum TAGS {
 }
 
 enum VALUES {
-  IN = 'in',
-  OUT = 'out',
+  IMPORT = 'import',
+  DEPENDENT = 'dependent',
   BOTH = 'both',
   YES = 'y',
 }
 
-enum COLORS {
-  DIR_SELECTED = '#ffffff11',
-  FILE_SELECTED = 'rgba(31,194,218,0.5)',
-  FILE_IN_HIGHLIGHTED = 'rgba(31,218,47,0.16)',
-  FILE_OUT_HIGHLIGHTED = 'rgba(238,255,2,0.16)',
-  FILE_BOTH_HIGHLIGHTED = 'rgba(231,116,54,0.16)',
-}
-
-const FA_MAP: Record<string, IconDefinition> = {
-  // python
-  py: faPython,
-  pyi: faPython,
-  pyx: faPython,
-  // golang
-  go: faGolang,
-  // rust
-  rs: faRust,
-  // js/ts
-  js: faJs,
-  cjs: faJs,
-  mjs: faJs,
-  jsx: faJs, // TODO
-  ts: faJs, // TODO
-  tsx: faJs, // TODO
-  'd.ts': faJs, // TODO
-}
-
 export interface ExplorerProps {
-  className?: string
   fileTree: FileTree<XNode>
+  fileNodes: XNode[]
+  nodesById: Record<number, XNode>
   selected?: XNode
-  highlighted?: Set<XNode>
-  onSelectNode?: (x: XNode) => void
+  selectedRelations?: NodeRelations
+  ignoredCount: number
+  isOpen: boolean
+  searchInputRef?: React.RefObject<HTMLInputElement | null>
+  onToggleOpen: () => void
+  onOpenSearch: () => void
+  onSelectNode?: (node: XNode) => void
   onNodesMutated?: () => void
+  onResetIgnored?: () => void
 }
 
 export function Explorer({
-  className = '',
   fileTree,
-  onSelectNode,
-  highlighted,
+  fileNodes,
+  nodesById,
   selected,
+  selectedRelations,
+  ignoredCount,
+  isOpen,
+  searchInputRef,
+  onToggleOpen,
+  onOpenSearch,
+  onSelectNode,
   onNodesMutated,
+  onResetIgnored,
 }: ExplorerProps) {
-  const folderState = useMemo(() => {
-    const folderState = FolderState.fromFileTree(fileTree)
-    folderState.name = folderState.name.replace(`${FileTree.ROOT_NAME}/`, '')
-    folderState.tag(TAGS.EXPANDED, VALUES.YES)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [contextMenuProps, setContextMenuProps] = useState<ContextMenuProps>()
+  const [allExpanded, setAllExpanded] = useState(false)
 
-    return folderState
+  const folderState = useMemo(() => {
+    const state = FolderState.fromFileTree(fileTree)
+    const stripped = state.name.replace(`${FileTree.ROOT_NAME}/`, '')
+    const segments = stripped.split('/').filter(Boolean)
+    state.name = segments[segments.length - 1] ?? (stripped || 'root')
+    state.tag(TAGS.EXPANDED, VALUES.YES)
+    return state
   }, [fileTree])
 
   useEffect(() => {
@@ -104,135 +101,352 @@ export function Explorer({
           document
             .getElementById(ID_PREFIX + selected.id.toString())
             ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }),
-        50,
+        60,
       )
     }
 
     folderState.untagAll(TAGS.HIGHLIGHTED)
-    if (highlighted !== undefined && highlighted.size > 0) {
-      const outLinks = selected?.links?.reduce((acc, link) => acc.add(link.to), new Set<number>())
-      const inLinks = selected?.links?.reduce((acc, link) => acc.add(link.from), new Set<number>())
-      for (const node of highlighted?.values() ?? []) {
+    if (selected && selectedRelations) {
+      const tagRelated = (node: XNode, tagValue: VALUES) => {
         const names = FileTree.parentFolders(node)
         names.shift()
         folderState.tagRecursive(names, TAGS.EXPANDED, VALUES.YES)
         names.push(node.fileName)
-        if (outLinks?.has(node.id) && inLinks?.has(node.id)) {
-          folderState.tagRecursive(names, TAGS.HIGHLIGHTED, VALUES.BOTH)
-        } else if (outLinks?.has(node.id)) {
-          folderState.tagRecursive(names, TAGS.HIGHLIGHTED, VALUES.IN)
-        } else if (inLinks?.has(node.id)) {
-          folderState.tagRecursive(names, TAGS.HIGHLIGHTED, VALUES.OUT)
-        }
+        folderState.tagRecursive(names, TAGS.HIGHLIGHTED, tagValue)
+      }
+      for (const item of selectedRelations.imports) {
+        tagRelated(item.node, item.isMutual ? VALUES.BOTH : VALUES.IMPORT)
+      }
+      for (const item of selectedRelations.importedBy) {
+        if (!item.isMutual) tagRelated(item.node, VALUES.DEPENDENT)
       }
     }
-  }, [folderState, highlighted, selected])
+  }, [folderState, selected, selectedRelations])
 
-  const [contextMenuProps, setContextMenuProps] = useState<ContextMenuProps>()
+  const searchResults = useMemo(
+    () => searchFileNodes(fileNodes, searchQuery),
+    [fileNodes, searchQuery],
+  )
+
+  function handleToggleExpandAll() {
+    if (allExpanded) {
+      folderState.untagAllFolders(TAGS.EXPANDED)
+      folderState.tag(TAGS.EXPANDED, VALUES.YES)
+      setAllExpanded(false)
+    } else {
+      folderState.tagAllFolders(TAGS.EXPANDED, VALUES.YES)
+      setAllExpanded(true)
+    }
+  }
+
+  function handleToggleFolderIgnore(targetFolder: FolderState<XNode>) {
+    const shouldIgnore = !targetFolder.tags[TAGS.IGNORE]
+    setNodesIgnored(targetFolder.allFiles(), shouldIgnore, nodesById)
+    if (shouldIgnore) {
+      targetFolder.tagAll(TAGS.IGNORE, VALUES.YES)
+    } else {
+      targetFolder.untagAll(TAGS.IGNORE)
+    }
+    onNodesMutated?.()
+  }
+
+  function handleResetIgnored() {
+    folderState.untagAll(TAGS.IGNORE)
+    onResetIgnored?.()
+  }
+
+  if (!isOpen) {
+    return (
+      <div className="fixed top-3 left-3 z-30 flex items-center gap-1 p-1 h-10 rounded-xl hud-glass select-none">
+        <button
+          type="button"
+          onClick={onToggleOpen}
+          title="Open file explorer (B)"
+          className="flex items-center gap-2 h-8 px-2.5 rounded-lg text-slate-200 hover:text-white hover:bg-white/[0.07] transition-colors"
+        >
+          <DepTreeLogo className="w-4 h-4 text-[#118eb7]" />
+          <span className="text-xs font-semibold tracking-tight">dep-tree</span>
+          <PanelLeftIcon className="w-3.5 h-3.5 text-slate-400 ml-0.5" />
+        </button>
+        <span className="w-px h-4 bg-white/10" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          title="Search files (/)"
+          className="flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors"
+        >
+          <SearchIcon className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    )
+  }
 
   return (
-    <div
-      className={`${className} flex flex-col overflow-y-scroll pb-8 pt-1 scrollbar-thin scrollbar-transparent`}
-      dir={'rtl'}
+    <aside
+      aria-label="File explorer"
+      className="fixed top-3 left-3 bottom-3 z-20 w-72 max-w-[calc(100vw-1.5rem)] flex flex-col rounded-2xl hud-glass overflow-hidden select-none"
     >
+      {/* Header */}
+      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.08]">
+        <div className="flex items-center gap-2 min-w-0">
+          <DepTreeLogo className="w-4 h-4 text-[#118eb7] shrink-0" />
+          <span className="text-sm font-semibold tracking-tight text-slate-100 truncate">
+            dep-tree
+          </span>
+        </div>
+
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={handleToggleExpandAll}
+            title={allExpanded ? 'Collapse all folders' : 'Expand all folders'}
+            className="flex items-center justify-center w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors"
+          >
+            <ChevronsUpDownIcon className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleOpen}
+            title="Hide explorer (B)"
+            className="flex items-center justify-center w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors"
+          >
+            <PanelLeftIcon className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Search bar */}
+      <div className="px-2.5 py-2 border-b border-white/[0.07]">
+        <div className="relative flex items-center">
+          <SearchIcon className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 pointer-events-none" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setSearchQuery('')
+                e.currentTarget.blur()
+              } else if (e.key === 'Enter' && searchResults.length > 0) {
+                onSelectNode?.(searchResults[0])
+              }
+            }}
+            placeholder="Search files..."
+            aria-label="Search files"
+            className="w-full h-8 pl-8 pr-8 rounded-lg bg-white/[0.04] hover:bg-white/[0.06] focus:bg-white/[0.07] border border-white/[0.08] focus:border-cyan-400/50 text-xs text-slate-100 placeholder:text-slate-500 outline-none transition-colors"
+          />
+          {searchQuery ? (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2 p-0.5 rounded text-slate-400 hover:text-white"
+            >
+              <XIcon className="w-3 h-3" />
+            </button>
+          ) : (
+            <kbd className="absolute right-2 px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] font-mono text-[10px] text-slate-500 pointer-events-none">
+              /
+            </kbd>
+          )}
+        </div>
+      </div>
+
+      {/* Context menu */}
       {contextMenuProps && (
         <ContextMenu
           {...contextMenuProps}
           onClose={() => setContextMenuProps(undefined)}
-          onNodesMutated={onNodesMutated}
+          onToggleIgnore={handleToggleFolderIgnore}
         />
       )}
-      <ExplorerFolder
-        folderState={folderState}
-        onSelectNode={onSelectNode}
-        onRightClick={setContextMenuProps}
-        dir={'ltr'}
-      />
-    </div>
+
+      {/* Tree or Search Results */}
+      <div className="flex-1 overflow-y-auto scrollbar-transparent px-2 py-2">
+        {searchQuery.trim() ? (
+          searchResults.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-500">
+              No files matching &ldquo;{searchQuery.trim()}&rdquo;
+            </div>
+          ) : (
+            <div className="space-y-0.5">
+              <div className="px-2 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-medium">
+                {searchResults.length} {searchResults.length === 1 ? 'match' : 'matches'}
+              </div>
+              {searchResults.map((node) => {
+                const isSelected = selected?.id === node.id
+                const color = getNodeRgba(node, 1)
+                return (
+                  <button
+                    key={node.id}
+                    type="button"
+                    onClick={() => onSelectNode?.(node)}
+                    className={`w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-lg transition-colors ${
+                      isSelected
+                        ? 'bg-cyan-500/20 text-white ring-1 ring-inset ring-cyan-400/40'
+                        : 'hover:bg-white/[0.06] text-slate-200'
+                    } ${node.ignore ? 'opacity-40' : ''}`}
+                    title={getNodeDisplayPath(node)}
+                  >
+                    <FileTypeBadge fileName={node.fileName} color={color} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-mono truncate">{node.fileName}</div>
+                      <div className="text-[10px] font-mono text-slate-500 truncate">
+                        {node.dirName}
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-600 shrink-0">
+                      {node.loc}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )
+        ) : (
+          <ExplorerFolder
+            folderState={folderState}
+            depth={0}
+            onSelectNode={onSelectNode}
+            onRightClick={setContextMenuProps}
+            onToggleIgnore={handleToggleFolderIgnore}
+          />
+        )}
+      </div>
+
+      {/* Footer: Legend & hidden reset */}
+      <div className="px-3 py-2 border-t border-white/[0.08] bg-black/25 text-[10px] text-slate-400">
+        {ignoredCount > 0 && (
+          <div className="flex items-center justify-between mb-1.5 pb-1.5 border-b border-white/[0.07]">
+            <span className="text-slate-400">
+              <span className="font-mono text-slate-200">{ignoredCount}</span> hidden
+            </span>
+            <button
+              type="button"
+              onClick={handleResetIgnored}
+              className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors"
+            >
+              Show all
+            </button>
+          </div>
+        )}
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span>Imports</span>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+            <span>Dependents</span>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+            <span>Mutual</span>
+          </span>
+        </div>
+      </div>
+    </aside>
   )
 }
 
-export interface ContextMenuProps {
+interface ContextMenuProps {
   x: number
   y: number
   folderState: FolderState<XNode>
-  onClose?: () => void
-  onNodesMutated?: () => void
 }
 
-function ContextMenu({ onClose, x, y, folderState, onNodesMutated }: ContextMenuProps) {
+function ContextMenu({
+  x,
+  y,
+  folderState,
+  onClose,
+  onToggleIgnore,
+}: ContextMenuProps & {
+  onClose: () => void
+  onToggleIgnore: (folderState: FolderState<XNode>) => void
+}) {
   const menuRef = useRef<HTMLDivElement>(null)
+  useDismiss(menuRef, onClose)
 
-  useEffect(() => {
-    function handleOutsideClick(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        onClose?.()
-      }
-    }
-
-    document.addEventListener('mousedown', handleOutsideClick)
-    return () => document.removeEventListener('mousedown', handleOutsideClick)
-  }, [onClose])
-
-  function ignore() {
-    for (const node of folderState.allFiles()) {
-      node.ignore = true
-      for (const link of node.links ?? []) link.ignore = true
-    }
-    folderState.tagAll(TAGS.IGNORE, VALUES.YES)
-    onClose?.()
-    onNodesMutated?.()
-  }
-
-  function unIgnore() {
-    for (const node of folderState.allFiles()) {
-      node.ignore = false
-      for (const link of node.links ?? []) link.ignore = false
-    }
-    folderState.untagAll(TAGS.IGNORE)
-    onClose?.()
-    onNodesMutated?.()
-  }
+  const isIgnored = Boolean(folderState.tags[TAGS.IGNORE])
+  const isExpanded = Boolean(folderState.tags[TAGS.EXPANDED])
 
   return (
     <div
       ref={menuRef}
-      className="absolute bg-white border border-gray-300 z-50 rounded shadow-md w-[100px]"
+      role="menu"
+      className="fixed z-50 min-w-[164px] p-1 rounded-xl hud-glass-strong text-xs text-slate-200 shadow-2xl"
       style={{ top: y, left: x }}
     >
-      <ul className="space-y-2">
-        <li>
-          <button
-            type="button"
-            className="w-full cursor-pointer px-2 py-1 hover:bg-gray-200 text-center"
-            onClick={folderState.tags[TAGS.IGNORE] ? unIgnore : ignore}
-          >
-            {folderState.tags[TAGS.IGNORE] ? 'un-ignore' : 'ignore'}
-          </button>
-        </li>
-      </ul>
+      <div className="px-2.5 py-1 text-[10px] font-mono text-slate-500 truncate max-w-[200px] border-b border-white/[0.07] mb-1">
+        {folderState.name}/
+      </div>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onToggleIgnore(folderState)
+          onClose()
+        }}
+        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left transition-colors"
+      >
+        {isIgnored ? (
+          <>
+            <EyeIcon className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Show folder</span>
+          </>
+        ) : (
+          <>
+            <EyeOffIcon className="w-3.5 h-3.5 text-slate-400" />
+            <span>Hide folder</span>
+          </>
+        )}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          if (isExpanded) {
+            folderState.untagAllFolders(TAGS.EXPANDED)
+          } else {
+            folderState.tagAllFolders(TAGS.EXPANDED, VALUES.YES)
+          }
+          onClose()
+        }}
+        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left transition-colors"
+      >
+        <ChevronsUpDownIcon className="w-3.5 h-3.5 text-slate-400" />
+        <span>{isExpanded ? 'Collapse subtree' : 'Expand subtree'}</span>
+      </button>
     </div>
   )
 }
 
 interface ExplorerFolderProps {
-  onSelectNode?: (x: XNode) => void
-  onRightClick?: (props: ContextMenuProps) => void
   folderState: FolderState<XNode>
+  depth: number
+  onSelectNode?: (node: XNode) => void
+  onRightClick?: (props: ContextMenuProps) => void
+  onToggleIgnore: (folderState: FolderState<XNode>) => void
 }
 
 function ExplorerFolder({
   folderState,
+  depth,
   onSelectNode,
   onRightClick,
-  style,
-  ...props
-}: ExplorerFolderProps & HTMLProps<HTMLDivElement>) {
+  onToggleIgnore,
+}: ExplorerFolderProps) {
   const [, forceUpdate] = useForceUpdate()
 
   useEffect(() => folderState.registerListener('update', forceUpdate), [folderState, forceUpdate])
 
-  function onContextMenu(e: React.MouseEvent<HTMLDivElement>) {
+  const isExpanded = Boolean(folderState.tags[TAGS.EXPANDED])
+  const isIgnored = Boolean(folderState.tags[TAGS.IGNORE])
+  const hasSelectedDescendant = folderState.tags[TAGS.SELECTED] === VALUES.YES
+
+  function handleContextMenu(e: React.MouseEvent<HTMLButtonElement>) {
     e.preventDefault()
     onRightClick?.({
       folderState,
@@ -241,139 +455,158 @@ function ExplorerFolder({
     })
   }
 
-  if (!folderState.tags[TAGS.EXPANDED]) {
-    return (
-      <Folder
-        name={folderState.name}
-        tags={folderState.tags}
-        logoColor={folderState.color}
-        style={style}
-        onClick={() => folderState.tag(TAGS.EXPANDED, VALUES.YES)}
-        dir={props.dir}
-        onContextMenu={onContextMenu}
-        {...props}
-      />
-    )
+  function handleToggleExpand() {
+    if (isExpanded) {
+      folderState.untagAllFolders(TAGS.EXPANDED)
+    } else {
+      folderState.tag(TAGS.EXPANDED, VALUES.YES)
+    }
   }
 
   return (
-    <div className="flex flex-col" style={style} {...props}>
-      <Folder
-        name={folderState.name}
-        logoColor={folderState.color}
-        tags={folderState.tags}
-        onClick={() => folderState.untagAllFolders(TAGS.EXPANDED)}
-        onContextMenu={onContextMenu}
-      />
-      {[...folderState.folders.values()].map((folder) => (
-        <ExplorerFolder
-          style={{ marginLeft: 16 }}
-          key={folder.name}
-          folderState={folder}
-          onSelectNode={onSelectNode}
-          onRightClick={onRightClick}
-        />
-      ))}
-      {[...folderState.files.values()].map((file) => (
-        <File
-          id={`${ID_PREFIX}${file.id}`}
-          key={file.id}
-          name={file.fileName}
-          logoColor={folderState.color}
-          tags={folderState.fileTags[file.fileName]}
-          style={{ marginLeft: 16 }}
-          onClick={() => onSelectNode?.(file)}
-        />
-      ))}
+    <div className="flex flex-col">
+      <div
+        style={{ paddingLeft: `${depth * 12 + 6}px` }}
+        className={`group flex items-center gap-1 pr-1.5 rounded-lg transition-colors ${
+          hasSelectedDescendant
+            ? 'bg-white/[0.05] text-slate-100'
+            : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
+        } ${isIgnored ? 'opacity-35' : ''}`}
+      >
+        <button
+          type="button"
+          onClick={handleToggleExpand}
+          onContextMenu={handleContextMenu}
+          className="flex items-center gap-1.5 flex-1 min-w-0 py-1 text-left cursor-pointer"
+        >
+          <span className="text-slate-500 shrink-0">
+            {isExpanded ? (
+              <ChevronDownIcon className="w-3 h-3" />
+            ) : (
+              <ChevronRightIcon className="w-3 h-3" />
+            )}
+          </span>
+          {isExpanded ? (
+            <FolderOpenIcon className="w-3.5 h-3.5 shrink-0" style={{ color: folderState.color }} />
+          ) : (
+            <FolderIcon className="w-3.5 h-3.5 shrink-0" style={{ color: folderState.color }} />
+          )}
+          <span className="text-xs font-mono truncate flex-1" title={folderState.name}>
+            {folderState.name}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onToggleIgnore(folderState)}
+          title={isIgnored ? 'Show folder in graph' : 'Hide folder from graph'}
+          className={`p-1 rounded hover:bg-white/10 text-slate-400 hover:text-white transition-opacity shrink-0 ${
+            isIgnored ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+          }`}
+        >
+          {isIgnored ? <EyeOffIcon className="w-3 h-3" /> : <EyeIcon className="w-3 h-3" />}
+        </button>
+      </div>
+
+      {isExpanded && (
+        <div className="relative flex flex-col">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 bottom-1 w-px bg-white/[0.06]"
+            style={{ left: `${depth * 12 + 12}px` }}
+          />
+          {[...folderState.folders.values()].map((folder) => (
+            <ExplorerFolder
+              key={folder.name}
+              folderState={folder}
+              depth={depth + 1}
+              onSelectNode={onSelectNode}
+              onRightClick={onRightClick}
+              onToggleIgnore={onToggleIgnore}
+            />
+          ))}
+          {[...folderState.files.values()].map((file) => (
+            <FileRow
+              key={file.id}
+              file={file}
+              depth={depth + 1}
+              logoColor={folderState.color}
+              tags={folderState.fileTags[file.fileName]}
+              onClick={() => onSelectNode?.(file)}
+            />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
 
-function Folder({
-  name,
+function FileRow({
+  file,
+  depth,
   logoColor,
   tags,
-  style,
-  ...props
+  onClick,
 }: {
-  name: string
-  logoColor: string
-  tags: Record<string, string>
-} & HTMLProps<HTMLDivElement>) {
-  let backgroundColor: CSSProperties['color']
-  let opacity = 1
-  if (tags[TAGS.SELECTED] === VALUES.YES) backgroundColor = COLORS.DIR_SELECTED
-  if (tags[TAGS.IGNORE] === VALUES.YES) opacity = 0.2
-  return (
-    <div
-      className={'flex flex-row items-center cursor-pointer'}
-      style={{ backgroundColor, opacity, ...style }}
-      {...props}
-    >
-      <FontAwesomeIcon icon={faFolder} color={logoColor} />
-      <span className={'text-white ml-2'}>{name}</span>
-    </div>
-  )
-}
-
-function File({
-  name,
-  logoColor,
-  style,
-  tags,
-  ...props
-}: {
-  name: string
+  file: XNode
+  depth: number
   logoColor: string
   tags?: Record<string, string>
-} & HTMLProps<HTMLDivElement>) {
-  const ext = useMemo(() => name.split('.').slice(-1)[0], [name])
-  let backgroundColor: CSSProperties['color']
-  let animation: ReactNode = null
-  let opacity = 1
-  if (tags?.[TAGS.HIGHLIGHTED] === VALUES.OUT) {
-    backgroundColor = COLORS.FILE_OUT_HIGHLIGHTED
-    animation = <AnimatedDot dir={'ltr'} />
+  onClick: () => void
+}) {
+  const isSelected = tags?.[TAGS.SELECTED] === VALUES.YES
+  const highlight = tags?.[TAGS.HIGHLIGHTED]
+  const isIgnored = Boolean(file.ignore)
+
+  let rowClass = 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+  let indicator: React.ReactNode = null
+
+  if (highlight === VALUES.IMPORT) {
+    rowClass = 'bg-emerald-500/[0.13] text-emerald-100 hover:bg-emerald-500/[0.2]'
+    indicator = <FlowIndicator dir="out" />
+  } else if (highlight === VALUES.DEPENDENT) {
+    rowClass = 'bg-amber-500/[0.13] text-amber-100 hover:bg-amber-500/[0.2]'
+    indicator = <FlowIndicator dir="in" />
+  } else if (highlight === VALUES.BOTH) {
+    rowClass = 'bg-rose-500/[0.16] text-rose-100 hover:bg-rose-500/[0.24]'
+    indicator = <FlowIndicator dir="both" />
   }
-  if (tags?.[TAGS.HIGHLIGHTED] === VALUES.IN) {
-    backgroundColor = COLORS.FILE_IN_HIGHLIGHTED
-    animation = <AnimatedDot dir={'rtl'} />
+
+  if (isSelected) {
+    rowClass = 'bg-cyan-500/20 text-white ring-1 ring-inset ring-cyan-400/45'
+    indicator = null
   }
-  if (tags?.[TAGS.HIGHLIGHTED] === VALUES.BOTH) {
-    backgroundColor = COLORS.FILE_BOTH_HIGHLIGHTED
-    animation = <AnimatedDot dir={'both'} />
-  }
-  if (tags?.[TAGS.SELECTED] === VALUES.YES) {
-    backgroundColor = COLORS.FILE_SELECTED
-    animation = null
-  }
-  if (tags?.[TAGS.IGNORE] === VALUES.YES) {
-    opacity = 0.2
-  }
+
   return (
-    <div
-      className="flex flex-row items-center cursor-pointer"
-      style={{ backgroundColor, opacity, ...style }}
-      {...props}
+    <button
+      id={`${ID_PREFIX}${file.id}`}
+      type="button"
+      onClick={onClick}
+      style={{ paddingLeft: `${depth * 12 + 12}px` }}
+      title={`${getNodeDisplayPath(file)} (${file.loc} LOC)`}
+      className={`w-full text-left flex items-center gap-2 pr-2 py-1 rounded-lg transition-colors ${rowClass} ${
+        isIgnored ? 'opacity-30 line-through' : ''
+      }`}
     >
-      <FontAwesomeIcon icon={FA_MAP[ext] ?? faFile} color={logoColor} />
-      <span className={'text-white mx-2'}>{name}</span>
-      <div className={'flex-1 min-w-12'}>{animation}</div>
-    </div>
+      <FileTypeBadge fileName={file.fileName} color={logoColor} />
+      <span className="text-xs font-mono truncate flex-1">{file.fileName}</span>
+      {indicator}
+    </button>
   )
 }
 
-function AnimatedDot({ dir }: { dir: 'ltr' | 'rtl' | 'both' }) {
+function FlowIndicator({ dir }: { dir: 'out' | 'in' | 'both' }) {
   return (
-    <div className="relative w-full h-2 overflow-hidden">
-      {dir === 'ltr' ? (
-        <div className={`absolute h-full w-2 bg-gray-500 rounded-full animate-left-right`} />
-      ) : dir === 'rtl' ? (
-        <div className={`absolute h-full w-2 bg-gray-500 rounded-full animate-right-left`} />
-      ) : (
+    <div className="relative w-7 h-1.5 overflow-hidden shrink-0" aria-hidden="true">
+      {dir === 'out' && (
+        <div className="absolute top-0 h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399] animate-flow-out" />
+      )}
+      {dir === 'in' && (
+        <div className="absolute top-0 h-1.5 w-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_#fbbf24] animate-flow-in" />
+      )}
+      {dir === 'both' && (
         <>
-          <div className={`absolute h-full w-2 bg-gray-500 rounded-full animate-left-right`} />
-          <div className={`absolute h-full w-2 bg-gray-500 rounded-full animate-right-left`} />
+          <div className="absolute top-0 h-1.5 w-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_#fb7185] animate-flow-out" />
+          <div className="absolute top-0 h-1.5 w-1.5 rounded-full bg-rose-300 shadow-[0_0_6px_#fda4af] animate-flow-in" />
         </>
       )}
     </div>
