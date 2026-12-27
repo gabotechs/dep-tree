@@ -13,7 +13,6 @@ import (
 
 func Check[T any](
 	parser graph.NodeParser[T],
-	display func(node *graph.Node[T]) string,
 	cfg *Config,
 	callbacks graph.LoadCallbacks[T],
 ) error {
@@ -59,21 +58,19 @@ func Check[T any](
 		}
 	}
 	// 3. Check for cycles.
-	cycles := g.RemoveElementaryCycles()
 	if !cfg.AllowCircularDependencies {
+		cycles := g.RemoveCycles(nil)
 		if len(cycles) > 0 {
-			sb.WriteString("\n")
+			if sb.Len() > 0 {
+				sb.WriteString("\n")
+			}
 			sb.WriteString("detected circular dependencies:")
 			sb.WriteString("\n")
 		}
 		for _, cycle := range cycles {
 			formattedCycleStack := make([]string, len(cycle.Stack))
 			for i, el := range cycle.Stack {
-				if node := g.Get(el); node != nil {
-					formattedCycleStack[i] = display(node)
-				} else {
-					formattedCycleStack[i] = el
-				}
+				formattedCycleStack[i] = cfg.rel(el)
 			}
 
 			sb.WriteString("- ")

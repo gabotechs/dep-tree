@@ -68,11 +68,9 @@ func BenchmarkCheck(b *testing.B) {
 		},
 	}
 
-	display := func(n *graph.Node[struct{}]) string { return n.Id }
-
 	b.ResetTimer()
 	for b.Loop() {
-		if err := Check[struct{}](parser, display, cfg, nil); err != nil {
+		if err := Check[struct{}](parser, cfg, nil); err != nil {
 			b.Fatal(err)
 		}
 	}

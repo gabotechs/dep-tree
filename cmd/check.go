@@ -44,7 +44,6 @@ func CheckCmd(cfgF func() (*config.Config, error)) *cobra.Command {
 
 			return check.Check[*language.FileInfo](
 				parser,
-				relPathDisplay,
 				&cfg.Check,
 				graph.NewStdErrCallbacks[*language.FileInfo](relPathDisplay),
 			)
