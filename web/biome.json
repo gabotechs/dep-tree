@@ -4,7 +4,7 @@
     "enabled": false
   },
   "files": {
-    "includes": ["src/**", "!src/types.ts"]
+    "includes": ["src/**", "e2e/**", "playwright.config.ts", "!src/types.ts"]
   },
   "formatter": {
     "enabled": true,
