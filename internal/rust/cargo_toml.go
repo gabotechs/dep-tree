@@ -2,8 +2,10 @@ package rust
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -92,11 +94,11 @@ var readRawCargoToml = utils.Cached1In2Out(func(path string) (*rawCargoToml, err
 	return &decoded, nil
 })
 
-func findEnclosingWorkspace(startDir string, explicitWorkspace string) (string, *rawWorkspace) {
+func findEnclosingWorkspace(crateDir string, explicitWorkspace string) (string, *rawWorkspace) {
 	if explicitWorkspace != "" {
 		wsDir := explicitWorkspace
 		if !filepath.IsAbs(wsDir) {
-			wsDir = filepath.Join(startDir, wsDir)
+			wsDir = filepath.Join(crateDir, wsDir)
 		}
 		wsDir = filepath.Clean(wsDir)
 		if raw, err := readRawCargoToml(wsDir); err == nil && raw.Workspace != nil {
@@ -104,7 +106,10 @@ func findEnclosingWorkspace(startDir string, explicitWorkspace string) (string, 
 		}
 	}
 
-	dir := startDir
+	dir := filepath.Dir(crateDir)
+	if dir == crateDir {
+		return "", nil
+	}
 	for {
 		for _, name := range []string{CargoTomlFile, cargoTomlFile} {
 			candidate := filepath.Join(dir, name)
@@ -125,7 +130,8 @@ func findEnclosingWorkspace(startDir string, explicitWorkspace string) (string, 
 func extractDepTables(decoded *rawCargoToml) []map[string]any {
 	tables := make([]map[string]any, 0, 3+3*len(decoded.Target))
 	tables = append(tables, decoded.DevDependencies, decoded.BuildDependencies, decoded.Dependencies)
-	for _, target := range decoded.Target {
+	for _, targetName := range slices.Sorted(maps.Keys(decoded.Target)) {
+		target := decoded.Target[targetName]
 		tables = append(tables, target.DevDependencies, target.BuildDependencies, target.Dependencies)
 	}
 	return tables
@@ -163,7 +169,7 @@ var readCargoToml = utils.Cached1In2Out(func(path string) (*CargoToml, error) {
 		wsDir = dir
 		ws = decoded.Workspace
 	} else {
-		wsDir, ws = findEnclosingWorkspace(filepath.Dir(dir), decoded.PackageDefinition.Workspace)
+		wsDir, ws = findEnclosingWorkspace(dir, decoded.PackageDefinition.Workspace)
 	}
 
 	result := CargoToml{
@@ -176,7 +182,8 @@ var readCargoToml = utils.Cached1In2Out(func(path string) (*CargoToml, error) {
 	}
 
 	for _, deps := range extractDepTables(decoded) {
-		for k, v := range deps {
+		for _, k := range slices.Sorted(maps.Keys(deps)) {
+			v := deps[k]
 			tbl, ok := v.(map[string]any)
 			if !ok {
 				continue

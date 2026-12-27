@@ -1,6 +1,7 @@
 package rust
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -45,4 +46,27 @@ func TestCargoToml(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCargoToml_ExplicitRelativeWorkspace(t *testing.T) {
+	root := t.TempDir()
+	wsDir := filepath.Join(root, "ws")
+	crateDir := filepath.Join(root, "nested", "crates", "app")
+	depDir := filepath.Join(wsDir, "crates", "shared")
+
+	for rel, content := range map[string]string{
+		filepath.Join(wsDir, "Cargo.toml"):       "[workspace]\n[workspace.dependencies]\nshared = { path = \"crates/shared\" }\n",
+		filepath.Join(depDir, "Cargo.toml"):      "[package]\nname = \"shared\"\n",
+		filepath.Join(depDir, "src", "lib.rs"):   "pub fn ok() {}\n",
+		filepath.Join(crateDir, "Cargo.toml"):    "[package]\nname = \"app\"\nworkspace = \"../../../ws\"\n\n[dependencies]\nshared = { workspace = true }\n",
+		filepath.Join(crateDir, "src", "lib.rs"): "use shared::ok;\n",
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Dir(rel), 0o700))
+		require.NoError(t, os.WriteFile(rel, []byte(content), 0o600))
+	}
+
+	parsed, err := readCargoToml(crateDir)
+	require.NoError(t, err)
+	require.Equal(t, wsDir, parsed.workspaceRoot)
+	require.Equal(t, localDependency{Path: depDir}, parsed.Dependencies["shared"])
 }

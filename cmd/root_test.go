@@ -337,8 +337,138 @@ func TestFlagPrecedenceOverConfigFile(t *testing.T) {
 	})
 
 	t.Run("explicit CLI flag applies without config file", func(t *testing.T) {
-		tree := runTree("tree", mainPath, "--json", "--python-exclude-conditional-imports")
+		noCfgRoot := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(noCfgRoot, "pyproject.toml"), []byte("[project]\nname = \"demo\"\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(noCfgRoot, "dep.py"), []byte("X = 1\n"), 0o600))
+		noCfgMain := filepath.Join(noCfgRoot, "main.py")
+		require.NoError(t, os.WriteFile(noCfgMain, []byte("if True:\n    import dep\n"), 0o600))
+
+		tree := runTree("tree", noCfgMain, "--json", "--python-exclude-conditional-imports")
 		require.Nil(t, tree["main.py"])
+	})
+}
+
+func TestWorkingDirectoryIndependence(t *testing.T) {
+	writeFiles := func(t *testing.T, root string, files map[string]string) {
+		t.Helper()
+		for rel, content := range files {
+			full := filepath.Join(root, filepath.FromSlash(rel))
+			require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o700))
+			require.NoError(t, os.WriteFile(full, []byte(content), 0o600))
+		}
+	}
+
+	runCmd := func(t *testing.T, dir string, args ...string) string {
+		t.Helper()
+		t.Chdir(dir)
+		cmd := NewRoot(args)
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		require.NoError(t, cmd.Execute())
+		return out.String()
+	}
+
+	t.Run("rust workspace with .dep-tree.yml gives identical tree, entropy, and explain results from any cwd", func(t *testing.T) {
+		outer := t.TempDir()
+		repo := filepath.Join(outer, "github", "datafusion-distributed")
+		crate := filepath.Join(repo, "datafusion", "distributed")
+		require.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o700))
+
+		writeFiles(t, repo, map[string]string{
+			".dep-tree.yml": "exclude:\n  - '**/stage.rs'\n",
+			"Cargo.toml":    "[workspace]\nmembers = [\"datafusion/distributed\"]\n",
+			"datafusion/distributed/Cargo.toml": `[package]
+name = "datafusion-distributed"
+version = "0.1.0"
+`,
+			"datafusion/distributed/src/lib.rs": `mod stage;
+mod helper;
+use stage::run;
+use helper::help;
+`,
+			"datafusion/distributed/src/stage.rs":  "pub fn run() {}\n",
+			"datafusion/distributed/src/helper.rs": "pub fn help() {}\n",
+		})
+
+		treeFromOuter := runCmd(t, outer, "tree", "github/datafusion-distributed/datafusion/distributed/src/lib.rs", "--json")
+		treeFromRepo := runCmd(t, repo, "tree", "datafusion/distributed/src/lib.rs", "--json")
+		treeFromCrate := runCmd(t, crate, "tree", "src/lib.rs", "--json")
+
+		require.Equal(t, treeFromRepo, treeFromOuter)
+		require.Equal(t, treeFromRepo, treeFromCrate)
+		require.Contains(t, treeFromRepo, "helper.rs")
+		require.NotContains(t, treeFromRepo, "stage.rs")
+
+		renderOuter := filepath.Join(t.TempDir(), "outer.html")
+		renderRepo := filepath.Join(t.TempDir(), "repo.html")
+		runCmd(t, outer, "github/datafusion-distributed/datafusion/distributed/src/lib.rs", "--no-browser-open", "--render-path", renderOuter)
+		runCmd(t, repo, "datafusion/distributed/src/lib.rs", "--no-browser-open", "--render-path", renderRepo)
+
+		htmlOuter, err := os.ReadFile(renderOuter)
+		require.NoError(t, err)
+		htmlRepo, err := os.ReadFile(renderRepo)
+		require.NoError(t, err)
+		require.Equal(t, string(htmlRepo), string(htmlOuter))
+
+		explainFromOuter := runCmd(t, outer, "explain", "github/datafusion-distributed/datafusion/distributed/src/lib.rs", "github/datafusion-distributed/datafusion/distributed/src/*.rs")
+		explainFromRepo := runCmd(t, repo, "explain", "datafusion/distributed/src/lib.rs", "datafusion/distributed/src/*.rs")
+		require.Equal(t, explainFromRepo, explainFromOuter)
+		require.Contains(t, explainFromRepo, "helper.rs")
+		require.NotContains(t, explainFromRepo, "stage.rs")
+	})
+
+	t.Run("outer .dep-tree.yml does not leak into a git repo without one", func(t *testing.T) {
+		outer := t.TempDir()
+		repo := filepath.Join(outer, "github", "demo")
+		require.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o700))
+
+		writeFiles(t, outer, map[string]string{
+			".dep-tree.yml": "exclude:\n  - '**/helper.rs'\n",
+		})
+		writeFiles(t, repo, map[string]string{
+			"Cargo.toml":    "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+			"src/lib.rs":    "mod helper;\nuse helper::help;\n",
+			"src/helper.rs": "pub fn help() {}\n",
+		})
+
+		treeFromOuter := runCmd(t, outer, "tree", "github/demo/src/lib.rs", "--json")
+		treeFromRepo := runCmd(t, repo, "tree", "src/lib.rs", "--json")
+		require.Equal(t, treeFromRepo, treeFromOuter)
+		require.Contains(t, treeFromOuter, "helper.rs")
+	})
+
+	t.Run("check discovers repo .dep-tree.yml when run from a subdirectory", func(t *testing.T) {
+		repo := t.TempDir()
+		sub := filepath.Join(repo, "src")
+		require.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o700))
+		writeFiles(t, repo, map[string]string{
+			".dep-tree.yml":  "check:\n  entrypoints:\n    - src/main.py\n  deny:\n    'src/main.py':\n      - 'src/secret.py'\n",
+			"pyproject.toml": "[project]\nname = \"demo\"\n",
+			"src/secret.py":  "X = 1\n",
+			"src/main.py":    "from src import secret\n",
+		})
+
+		t.Chdir(sub)
+		err := NewRoot([]string{"check"}).Execute()
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "src/main.py -> src/secret.py")
+	})
+
+	t.Run("relative pythonPath in .dep-tree.yml resolves relative to config dir regardless of cwd", func(t *testing.T) {
+		outer := t.TempDir()
+		repo := filepath.Join(outer, "project")
+		require.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o700))
+		writeFiles(t, repo, map[string]string{
+			".dep-tree.yml":   "python:\n  pythonPath:\n    - extra_libs\n",
+			"pyproject.toml":  "[project]\nname = \"demo\"\n",
+			"extra_libs/m.py": "VAL = 1\n",
+			"app/main.py":     "import m\n",
+		})
+
+		treeFromOuter := runCmd(t, outer, "tree", "project/app/main.py", "--json")
+		treeFromRepo := runCmd(t, repo, "tree", "app/main.py", "--json")
+		require.Equal(t, treeFromRepo, treeFromOuter)
+		require.Contains(t, treeFromOuter, "extra_libs/m.py")
 	})
 }
 

@@ -53,6 +53,12 @@ func (c *Config) EnsureAbsPaths() {
 			c.Only[i] = filepath.Join(c.Path, file)
 		}
 	}
+
+	for i, dir := range c.Python.PythonPath {
+		if dir != "" && !filepath.IsAbs(dir) {
+			c.Python.PythonPath[i] = filepath.Join(c.Path, dir)
+		}
+	}
 }
 
 func (c *Config) ValidatePatterns() error {
@@ -71,12 +77,21 @@ func (c *Config) ValidatePatterns() error {
 	return c.Check.ValidatePatterns()
 }
 
-func ParseConfigFromFile(cfgPath string) (*Config, error) {
-	// Default values.
-	cfg := Config{
-		Path:          cfgPath,
+func defaultConfig(baseDir string) *Config {
+	absDir := baseDir
+	if absDir == "" {
+		absDir, _ = os.Getwd()
+	} else if abs, err := filepath.Abs(absDir); err == nil {
+		absDir = abs
+	}
+	return &Config{
+		Path:          absDir,
+		FilePath:      DefaultConfigPath,
 		Source:        "default",
 		UnwrapExports: false,
+		Check: check.Config{
+			Path: absDir,
+		},
 		Js: js.Config{
 			Workspaces:    true,
 			TsConfigPaths: true,
@@ -86,6 +101,61 @@ func ParseConfigFromFile(cfgPath string) (*Config, error) {
 		},
 		Rust: rust.Config{},
 	}
+}
+
+func isRegularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func hasRepoBoundary(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+// FindDefaultConfigPath walks upward from startDir looking for a .dep-tree.yml file.
+// It stops after checking a directory that contains a .git entry so configs outside
+// the repository do not leak into it.
+func FindDefaultConfigPath(startDir string) string {
+	dir, err := filepath.Abs(startDir)
+	if err != nil {
+		return ""
+	}
+	for {
+		candidate := filepath.Join(dir, DefaultConfigPath)
+		if isRegularFile(candidate) {
+			return candidate
+		}
+		if hasRepoBoundary(dir) {
+			return ""
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// ParseConfig loads an explicit config file if cfgPath is non-empty, or discovers
+// the nearest .dep-tree.yml walking upward from searchDir (defaulting to cwd).
+func ParseConfig(cfgPath string, searchDir string) (*Config, error) {
+	if cfgPath != "" {
+		return ParseConfigFromFile(cfgPath)
+	}
+	if searchDir == "" {
+		searchDir, _ = os.Getwd()
+	}
+	if found := FindDefaultConfigPath(searchDir); found != "" {
+		return ParseConfigFromFile(found)
+	}
+	return defaultConfig(searchDir), nil
+}
+
+func ParseConfigFromFile(cfgPath string) (*Config, error) {
+	// Default values.
+	cfg := *defaultConfig("")
+	cfg.Path = cfgPath
 
 	var isDefault bool
 	if cfgPath == "" {

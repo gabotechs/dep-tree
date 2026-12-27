@@ -9,7 +9,7 @@ import (
 	"github.com/gabotechs/dep-tree/internal/language"
 )
 
-func EntropyCmd(cfgF func() (*config.Config, error)) *cobra.Command {
+func EntropyCmd(cfgF func(targetFiles ...string) (*config.Config, error)) *cobra.Command {
 	var noBrowserOpen bool
 	var enableGui bool
 	var renderPath string
@@ -24,7 +24,7 @@ func EntropyCmd(cfgF func() (*config.Config, error)) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cfg, err := cfgF()
+			cfg, err := cfgF(files...)
 			if err != nil {
 				return err
 			}

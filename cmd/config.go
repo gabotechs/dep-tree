@@ -10,7 +10,7 @@ import (
 	"github.com/gabotechs/dep-tree/internal/config"
 )
 
-func ConfigCmd(_ func() (*config.Config, error)) *cobra.Command {
+func ConfigCmd(_ func(targetFiles ...string) (*config.Config, error)) *cobra.Command {
 	return &cobra.Command{
 		Use:     "config",
 		Short:   "Generates a sample config in case that there's not already one present",
