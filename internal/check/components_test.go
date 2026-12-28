@@ -120,6 +120,133 @@ func TestCheck_Components(t *testing.T) {
 		a.Contains(err.Error(), "overlapping components (files must belong to exactly one component):\n- src/overlap/x.go (matches: dup, overlap)")
 		a.Contains(err.Error(), "empty components (matched no files):\n- stale")
 	})
+
+	t.Run("supports nested components with file carve-out, sibling deps, and scoped common", func(t *testing.T) {
+		a := require.New(t)
+		parser := &benchNodeParser{
+			deps: map[string][]string{
+				"/repo/src/app/main.ts":            {"/repo/src/domain/service.ts"},
+				"/repo/src/domain/service.ts":      {"/repo/src/domain/pricing/calc.ts"},
+				"/repo/src/domain/pricing/calc.ts": {"/repo/src/domain/rates/rates.ts", "/repo/src/domain/shared/math.ts", "/repo/src/utils/u.ts"},
+				"/repo/src/domain/rates/rates.ts":  {"/repo/src/domain/shared/math.ts"},
+				"/repo/src/domain/shared/math.ts":  {},
+				"/repo/src/utils/u.ts":             {},
+			},
+		}
+		cfg := &Config{
+			Path:        root,
+			Entrypoints: []string{"src/app/main.ts"},
+			Components: map[string]Component{
+				"app": {In: StringList{"src/app/**"}, MayDependOn: []string{"domain"}},
+				"domain": {
+					In:          StringList{"src/domain/**"},
+					MayDependOn: []string{"pricing"},
+					Components: map[string]Component{
+						"pricing": {In: StringList{"src/domain/pricing/**"}, MayDependOn: []string{"rates"}},
+						"rates":   {In: StringList{"src/domain/rates/**"}, MayDependOn: []string{}},
+						"shared":  {In: StringList{"src/domain/shared/**"}, Common: true, MayDependOn: []string{}},
+					},
+				},
+				"utils": {In: StringList{"src/utils/**"}, Common: true, MayDependOn: []string{}},
+			},
+		}
+
+		warnings, err := Check[struct{}](parser, cfg, nil)
+		a.NoError(err)
+		a.Empty(warnings)
+	})
+
+	t.Run("allows warnDependOn to target a private nested component", func(t *testing.T) {
+		a := require.New(t)
+		parser := &benchNodeParser{
+			deps: map[string][]string{
+				"/repo/src/tui/render.go": {"/repo/src/tree/tree.go", "/repo/src/board/cell.go"},
+				"/repo/src/tree/tree.go":  {"/repo/src/board/cell.go"},
+				"/repo/src/board/cell.go": {},
+			},
+		}
+		cfg := &Config{
+			Path:        root,
+			Entrypoints: []string{"src/tui/render.go"},
+			Components: map[string]Component{
+				"tui": {
+					In:           StringList{"src/tui/**"},
+					MayDependOn:  []string{"tree"},
+					WarnDependOn: []WarnDep{{To: "tree/board", Reason: "go through tree"}},
+				},
+				"tree": {
+					In:          StringList{"src/tree/**"},
+					MayDependOn: []string{"board"},
+					Components: map[string]Component{
+						"board": {In: StringList{"src/board/**"}, MayDependOn: []string{}},
+					},
+				},
+			},
+		}
+
+		warnings, err := Check[struct{}](parser, cfg, nil)
+		a.NoError(err)
+		a.Equal([]string{
+			"- [tui -> tree/board] src/tui/render.go -> src/board/cell.go\n  go through tree",
+		}, warnings)
+	})
+
+	t.Run("rejects outside dependency on nested common component", func(t *testing.T) {
+		a := require.New(t)
+		parser := &benchNodeParser{
+			deps: map[string][]string{
+				"/repo/src/other/main.ts":         {"/repo/src/domain/index.ts", "/repo/src/domain/shared/math.ts"},
+				"/repo/src/domain/index.ts":       {"/repo/src/domain/shared/math.ts"},
+				"/repo/src/domain/shared/math.ts": {},
+			},
+		}
+		cfg := &Config{
+			Path:        root,
+			Entrypoints: []string{"src/other/main.ts"},
+			Components: map[string]Component{
+				"other": {In: StringList{"src/other/**"}, MayDependOn: []string{"domain"}},
+				"domain": {
+					In:          StringList{"src/domain/**"},
+					MayDependOn: []string{},
+					Components: map[string]Component{
+						"shared": {In: StringList{"src/domain/shared/**"}, Common: true, MayDependOn: []string{}},
+					},
+				},
+			},
+		}
+
+		_, err := Check[struct{}](parser, cfg, nil)
+		a.Error(err)
+		a.Contains(err.Error(), "- [other -> domain/shared] src/other/main.ts -> src/domain/shared/math.ts")
+	})
+
+	t.Run("flags carved-out parent as empty and still rejects sibling overlaps", func(t *testing.T) {
+		a := require.New(t)
+		parser := &benchNodeParser{
+			deps: map[string][]string{
+				"/repo/src/p/x.ts": {},
+			},
+		}
+		cfg := &Config{
+			Path:        root,
+			Entrypoints: []string{"src/p/x.ts"},
+			Components: map[string]Component{
+				"p": {
+					In:          StringList{"src/p/**"},
+					MayDependOn: []string{},
+					Components: map[string]Component{
+						"a": {In: StringList{"src/p/**"}, MayDependOn: []string{}},
+						"b": {In: StringList{"src/p/x.ts"}, MayDependOn: []string{}},
+					},
+				},
+			},
+		}
+
+		_, err := Check[struct{}](parser, cfg, nil)
+		a.Error(err)
+		a.Contains(err.Error(), "overlapping components (files must belong to exactly one component):\n- src/p/x.ts (matches: p/a, p/b)")
+		a.Contains(err.Error(), "empty components (matched no files):\n- p")
+	})
 }
 
 func TestConfig_ValidateComponents(t *testing.T) {
@@ -199,6 +326,86 @@ func TestConfig_ValidateComponents(t *testing.T) {
 				"b": {In: StringList{"src/b/**"}, MayDependOn: []string{}},
 			},
 			Expected: "both mayDependOn and warnDependOn",
+		},
+		{
+			Name: "component name containing slash",
+			Components: map[string]Component{
+				"a/b": {In: StringList{"src/**"}, MayDependOn: []string{}},
+			},
+			Expected: "cannot be empty or contain '/'",
+		},
+		{
+			Name: "nested component missing mayDependOn",
+			Components: map[string]Component{
+				"a": {
+					In:          StringList{"src/a/**"},
+					MayDependOn: []string{},
+					Components: map[string]Component{
+						"b": {In: StringList{"src/b/**"}},
+					},
+				},
+			},
+			Expected: "component 'a/b' must define 'mayDependOn'",
+		},
+		{
+			Name: "mayDependOn targeting private child from outside",
+			Components: map[string]Component{
+				"tui": {In: StringList{"src/tui/**"}, MayDependOn: []string{"tree/board"}},
+				"tree": {
+					In:          StringList{"src/tree/**"},
+					MayDependOn: []string{"board"},
+					Components: map[string]Component{
+						"board": {In: StringList{"src/board/**"}, MayDependOn: []string{}},
+					},
+				},
+			},
+			Expected: "cannot depend on private component 'tree/board' in mayDependOn",
+		},
+		{
+			Name: "mayDependOn targeting grandchild from grandparent",
+			Components: map[string]Component{
+				"a": {
+					In:          StringList{"src/a/**"},
+					MayDependOn: []string{"a/b/c"},
+					Components: map[string]Component{
+						"b": {
+							In:          StringList{"src/b/**"},
+							MayDependOn: []string{"c"},
+							Components: map[string]Component{
+								"c": {In: StringList{"src/c/**"}, MayDependOn: []string{}},
+							},
+						},
+					},
+				},
+			},
+			Expected: "cannot depend on private component 'a/b/c' in mayDependOn",
+		},
+		{
+			Name: "duplicate mayDependOn across short and canonical names",
+			Components: map[string]Component{
+				"tree": {
+					In:          StringList{"src/tree/**"},
+					MayDependOn: []string{"board", "tree/board"},
+					Components: map[string]Component{
+						"board": {In: StringList{"src/board/**"}, MayDependOn: []string{}},
+					},
+				},
+			},
+			Expected: "lists 'tree/board' more than once in mayDependOn",
+		},
+		{
+			Name: "mayDependOn and warnDependOn conflict across short and canonical names",
+			Components: map[string]Component{
+				"tree": {
+					In:           StringList{"src/tree/**"},
+					MayDependOn:  []string{"board"},
+					WarnDependOn: []WarnDep{{To: "tree/board"}},
+					Components: map[string]Component{
+						"board": {In: StringList{"src/board/**"}, MayDependOn: []string{}},
+					},
+				},
+			},
+			Expected: "cannot list 'tree/board' in both mayDependOn and warnDependOn",
 		},
 	}
 
