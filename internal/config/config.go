@@ -17,7 +17,7 @@ import (
 	"github.com/gabotechs/dep-tree/internal/rust"
 )
 
-const DefaultConfigPath = ".dep-tree.yml"
+var DefaultConfigPaths = []string{".dep-tree.yml", ".dep-tree.yaml"}
 
 //go:embed sample-config.yml
 var SampleConfig string
@@ -78,55 +78,39 @@ func (c *Config) ValidatePatterns() error {
 }
 
 func defaultConfig(baseDir string) *Config {
-	absDir := baseDir
-	if absDir == "" {
-		absDir, _ = os.Getwd()
-	} else if abs, err := filepath.Abs(absDir); err == nil {
-		absDir = abs
+	if baseDir == "" {
+		baseDir, _ = os.Getwd()
+	} else if abs, err := filepath.Abs(baseDir); err == nil {
+		baseDir = abs
 	}
 	return &Config{
-		Path:          absDir,
-		FilePath:      DefaultConfigPath,
-		Source:        "default",
-		UnwrapExports: false,
-		Check: check.Config{
-			Path: absDir,
-		},
+		Path:     baseDir,
+		FilePath: DefaultConfigPaths[0],
+		Source:   "default",
+		Check:    check.Config{Path: baseDir},
 		Js: js.Config{
 			Workspaces:    true,
 			TsConfigPaths: true,
 		},
-		Python: python.Config{
-			ExcludeConditionalImports: false,
-		},
-		Rust: rust.Config{},
 	}
 }
 
-func isRegularFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
-}
-
-func hasRepoBoundary(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, ".git"))
-	return err == nil
-}
-
-// FindDefaultConfigPath walks upward from startDir looking for a .dep-tree.yml file.
-// It stops after checking a directory that contains a .git entry so configs outside
-// the repository do not leak into it.
-func FindDefaultConfigPath(startDir string) string {
+func findDefaultConfigPath(startDir string) string {
+	if startDir == "" {
+		startDir, _ = os.Getwd()
+	}
 	dir, err := filepath.Abs(startDir)
 	if err != nil {
 		return ""
 	}
 	for {
-		candidate := filepath.Join(dir, DefaultConfigPath)
-		if isRegularFile(candidate) {
-			return candidate
+		for _, name := range DefaultConfigPaths {
+			candidate := filepath.Join(dir, name)
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				return candidate
+			}
 		}
-		if hasRepoBoundary(dir) {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 			return ""
 		}
 		parent := filepath.Dir(dir)
@@ -138,60 +122,38 @@ func FindDefaultConfigPath(startDir string) string {
 }
 
 // ParseConfig loads an explicit config file if cfgPath is non-empty, or discovers
-// the nearest .dep-tree.yml walking upward from searchDir (defaulting to cwd).
+// the nearest .dep-tree.yml / .dep-tree.yaml walking upward from searchDir (defaulting to cwd).
 func ParseConfig(cfgPath string, searchDir string) (*Config, error) {
-	if cfgPath != "" {
-		return ParseConfigFromFile(cfgPath)
+	if cfgPath == "" {
+		cfgPath = findDefaultConfigPath(searchDir)
+		if cfgPath == "" {
+			return defaultConfig(searchDir), nil
+		}
 	}
-	if searchDir == "" {
-		searchDir, _ = os.Getwd()
-	}
-	if found := FindDefaultConfigPath(searchDir); found != "" {
-		return ParseConfigFromFile(found)
-	}
-	return defaultConfig(searchDir), nil
+	return parseConfigFile(cfgPath)
 }
 
-func ParseConfigFromFile(cfgPath string) (*Config, error) {
-	// Default values.
-	cfg := *defaultConfig("")
-	cfg.Path = cfgPath
-
-	var isDefault bool
-	if cfgPath == "" {
-		isDefault = true
-		cfgPath = DefaultConfigPath
-	}
+func parseConfigFile(cfgPath string) (*Config, error) {
 	absCfgPath, err := filepath.Abs(cfgPath)
 	if err != nil {
 		return nil, err
 	}
-	cfg.FilePath = cfgPath
-	cfg.Path = filepath.Dir(absCfgPath)
-	cfg.Check.Path = cfg.Path
-
-	// If a specific path was requested, and it does not exist, fail
-	// If no specific path was requested, and the default config path does not exist, succeed
 	content, err := os.ReadFile(cfgPath)
-	if os.IsNotExist(err) {
-		if isDefault {
-			return &cfg, nil
-		}
-		return nil, err
-	} else if err != nil {
+	if err != nil {
 		return nil, err
 	}
+
+	cfg := defaultConfig(filepath.Dir(absCfgPath))
+	cfg.FilePath = cfgPath
 	cfg.Source = "file"
 
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	decoder.KnownFields(true)
-	err = decoder.Decode(&cfg)
-	if err != nil {
+	if err := decoder.Decode(cfg); err != nil {
 		return nil, fmt.Errorf(`config file "%s" is not a valid yml file: %w`, cfgPath, err)
 	}
-
-	if err := cfg.Check.Init(filepath.Dir(absCfgPath)); err != nil {
+	if err := cfg.Check.Init(cfg.Path); err != nil {
 		return nil, fmt.Errorf(`config file "%s" is not valid: %w`, cfgPath, err)
 	}
-	return &cfg, nil
+	return cfg, nil
 }

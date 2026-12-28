@@ -101,7 +101,7 @@ func TestParseConfig(t *testing.T) {
 			if tt.File != "" {
 				tt.File = filepath.Join(testFolder, tt.File)
 			}
-			cfg, err := ParseConfigFromFile(tt.File)
+			cfg, err := ParseConfig(tt.File, "")
 			require.NoError(t, err)
 			cfg.EnsureAbsPaths()
 
@@ -138,7 +138,7 @@ func TestConfig_ErrorHandling(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.Name, func(t *testing.T) {
 			a := require.New(t)
-			_, err := ParseConfigFromFile(tt.File)
+			_, err := ParseConfig(tt.File, "")
 			a.ErrorContains(err, tt.Expected)
 		})
 	}
@@ -146,7 +146,7 @@ func TestConfig_ErrorHandling(t *testing.T) {
 
 func TestSampleConfig(t *testing.T) {
 	a := require.New(t)
-	_, err := ParseConfigFromFile("sample-config.yml")
+	_, err := ParseConfig("sample-config.yml", "")
 	a.NoError(err)
 }
 
@@ -155,7 +155,7 @@ func TestParseConfig_CircularAlias(t *testing.T) {
 	content := "check:\n  aliases:\n    a:\n      - b\n    b:\n      - a\n"
 	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
 
-	_, err := ParseConfigFromFile(cfgPath)
+	_, err := ParseConfig(cfgPath, "")
 	require.ErrorContains(t, err, "circular alias reference: a -> b -> a")
 }
 
@@ -217,7 +217,7 @@ func TestConfig_ValidatePatterns(t *testing.T) {
 			cfgPath := filepath.Join(t.TempDir(), ".dep-tree.yml")
 			require.NoError(t, os.WriteFile(cfgPath, []byte(tt.YAML), 0o600))
 
-			cfg, err := ParseConfigFromFile(cfgPath)
+			cfg, err := ParseConfig(cfgPath, "")
 			require.NoError(t, err)
 
 			err = cfg.ValidatePatterns()
@@ -228,4 +228,19 @@ func TestConfig_ValidatePatterns(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFindDefaultConfigPath_YamlExtension(t *testing.T) {
+	repo := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o700))
+	sub := filepath.Join(repo, "nested")
+	require.NoError(t, os.MkdirAll(sub, 0o700))
+
+	yamlPath := filepath.Join(repo, ".dep-tree.yaml")
+	require.NoError(t, os.WriteFile(yamlPath, []byte(""), 0o600))
+	require.Equal(t, yamlPath, findDefaultConfigPath(sub))
+
+	ymlPath := filepath.Join(repo, ".dep-tree.yml")
+	require.NoError(t, os.WriteFile(ymlPath, []byte(""), 0o600))
+	require.Equal(t, ymlPath, findDefaultConfigPath(sub))
 }

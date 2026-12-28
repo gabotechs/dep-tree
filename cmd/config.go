@@ -17,12 +17,15 @@ func ConfigCmd(_ func(targetFiles ...string) (*config.Config, error)) *cobra.Com
 		Args:    cobra.ExactArgs(0),
 		Aliases: []string{"init"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			path := config.DefaultConfigPath
-			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-				return os.WriteFile(path, []byte(config.SampleConfig), 0o600)
-			} else {
-				return fmt.Errorf("cannot generate config file, as one already exists in %s", path)
+			for _, path := range config.DefaultConfigPaths {
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					if err != nil {
+						return err
+					}
+					return fmt.Errorf("cannot generate config file, as one already exists in %s", path)
+				}
 			}
+			return os.WriteFile(config.DefaultConfigPaths[0], []byte(config.SampleConfig), 0o600)
 		},
 	}
 }
