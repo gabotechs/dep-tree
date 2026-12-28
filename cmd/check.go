@@ -15,7 +15,7 @@ import (
 func CheckCmd(cfgF func(targetFiles ...string) (*config.Config, error)) *cobra.Command {
 	return &cobra.Command{
 		Use:     "check",
-		Short:   "Checks that the dependency rules defined in the configuration file are not broken",
+		Short:   "Deterministically assert your codebase against the formal architecture spec in .dep-tree.yml",
 		GroupID: checkGroupId,
 		Args:    cobra.ExactArgs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {

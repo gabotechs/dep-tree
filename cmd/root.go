@@ -34,14 +34,15 @@ func NewRoot(args []string) *cobra.Command {
 	root := &cobra.Command{
 		Use:               "dep-tree",
 		Version:           "v0.28.0",
-		Short:             "Visualize and check your project's dependency graph",
+		Short:             "Formally specify your project's architecture, assert it deterministically, and visualize it in 3D",
 		SilenceUsage:      true,
 		Args:              cobra.ArbitraryArgs,
 		CompletionOptions: cobra.CompletionOptions{HiddenDefaultCmd: true},
-		Example: `$ dep-tree src/index.ts
+		Example: `$ dep-tree init
+$ dep-tree check
+$ dep-tree explain 'src/orders/**' 'src/billing/**'
 $ dep-tree entropy src/index.ts
-$ dep-tree tree package/main.py --unwrap-exports
-$ dep-tree check`,
+$ dep-tree tree package/main.py --unwrap-exports`,
 		Long: `
       ____         _ __       _
      |  _ \   ___ |  _ \    _| |_  _ __  ___   ___
@@ -55,9 +56,9 @@ $ dep-tree check`,
 	root.SetErr(os.Stderr)
 	root.SetArgs(args)
 
-	root.AddGroup(&cobra.Group{ID: renderGroupId, Title: "Visualize your dependencies graphically"})
-	root.AddGroup(&cobra.Group{ID: checkGroupId, Title: "Check your dependencies against your own rules"})
-	root.AddGroup(&cobra.Group{ID: explainGroupId, Title: "Display what are the dependencies between two portions of code"})
+	root.AddGroup(&cobra.Group{ID: checkGroupId, Title: "Assert your project's architecture against a formal spec"})
+	root.AddGroup(&cobra.Group{ID: explainGroupId, Title: "Inspect dependencies between two parts of your codebase"})
+	root.AddGroup(&cobra.Group{ID: renderGroupId, Title: "Visualize your dependency graph"})
 
 	cliCfg := config.NewConfigCwd()
 

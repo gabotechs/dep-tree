@@ -166,5 +166,5 @@
   },
   "required": [],
   "additionalProperties": false,
-  "description": "Schema for dep-tree configuration files, used to manage and validate project dependencies."
+  "description": "JSON Schema for dep-tree formal architecture specification files (.dep-tree.yml / .dep-tree.yaml)."
 }
