@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/gabotechs/dep-tree/internal/utils"
 	"gopkg.in/yaml.v3"
@@ -26,8 +27,7 @@ type Config struct {
 	Path          string
 	FilePath      string
 	Source        string
-	Exclude       []string      `yaml:"exclude"`
-	Only          []string      `yaml:"only"`
+	Files         []string      `yaml:"files"`
 	UnwrapExports bool          `yaml:"unwrapExports"`
 	Check         check.Config  `yaml:"check"`
 	Js            js.Config     `yaml:"js"`
@@ -42,15 +42,15 @@ func NewConfigCwd() Config {
 }
 
 func (c *Config) EnsureAbsPaths() {
-	for i, file := range c.Exclude {
-		if !filepath.IsAbs(file) {
-			c.Exclude[i] = filepath.Join(c.Path, file)
+	for i, file := range c.Files {
+		pattern, negate := strings.CutPrefix(file, "!")
+		if pattern != "" && !filepath.IsAbs(pattern) {
+			pattern = filepath.Join(c.Path, pattern)
 		}
-	}
-
-	for i, file := range c.Only {
-		if !filepath.IsAbs(file) {
-			c.Only[i] = filepath.Join(c.Path, file)
+		if negate {
+			c.Files[i] = "!" + pattern
+		} else {
+			c.Files[i] = pattern
 		}
 	}
 
@@ -62,15 +62,9 @@ func (c *Config) EnsureAbsPaths() {
 }
 
 func (c *Config) ValidatePatterns() error {
-	for _, pattern := range c.Exclude {
-		if !utils.ValidateGlobstar(pattern) {
-			return fmt.Errorf("exclude pattern '%s' is not correctly formatted", pattern)
-		}
-	}
-
-	for _, pattern := range c.Only {
-		if !utils.ValidateGlobstar(pattern) {
-			return fmt.Errorf("only pattern '%s' is not correctly formatted", pattern)
+	for _, pattern := range c.Files {
+		if !utils.ValidateOrderedGlobstar(pattern) {
+			return fmt.Errorf("files pattern '%s' is not correctly formatted", pattern)
 		}
 	}
 

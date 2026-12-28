@@ -16,22 +16,23 @@ func TestParseConfig(t *testing.T) {
 	absTestFolder, _ := filepath.Abs(testFolder)
 
 	tests := []struct {
-		Name            string
-		File            string
-		ExpectedExclude []string
+		Name          string
+		File          string
+		ExpectedFiles []string
 	}{
 		{
 			Name: "default file",
 			File: "",
 		},
 		{
-			Name: "Exclusion",
-			File: ".excludes.yml",
-			ExpectedExclude: []string{
-				filepath.Join(absTestFolder, "**/foo.js"),
-				filepath.Join(absTestFolder, "*/foo.js"),
+			Name: "Files filter",
+			File: ".files.yml",
+			ExpectedFiles: []string{
+				filepath.Join(absTestFolder, "src/**"),
+				"!" + filepath.Join(absTestFolder, "**/foo.js"),
+				"!" + filepath.Join(absTestFolder, "*/foo.js"),
 				filepath.Join(absTestFolder, "foo/**/foo.js"),
-				"/**/*.js",
+				"!/**/*.js",
 			},
 		},
 	}
@@ -49,7 +50,7 @@ func TestParseConfig(t *testing.T) {
 			require.NoError(t, err)
 			cfg.EnsureAbsPaths()
 
-			assert.Equal(t, tt.ExpectedExclude, cfg.Exclude)
+			assert.Equal(t, tt.ExpectedFiles, cfg.Files)
 		})
 	}
 }
@@ -101,18 +102,18 @@ func TestConfig_ValidatePatterns(t *testing.T) {
 	}{
 		{
 			Name:     "valid config",
-			YAML:     "exclude:\n  - 'dist/**'\ncheck:\n  components:\n    app:\n      in: 'src/app/**'\n      mayDependOn: [common]\n    common:\n      in: 'src/common/**'\n      common: true\n      mayDependOn: []\n",
+			YAML:     "files:\n  - '!dist/**'\ncheck:\n  components:\n    app:\n      in: 'src/app/**'\n      mayDependOn: [common]\n    common:\n      in: 'src/common/**'\n      common: true\n      mayDependOn: []\n",
 			Expected: "",
 		},
 		{
-			Name:     "invalid exclude pattern",
-			YAML:     "exclude:\n  - 'src/[unclosed/**'\n",
-			Expected: "exclude pattern",
+			Name:     "invalid files pattern",
+			YAML:     "files:\n  - 'src/[unclosed/**'\n",
+			Expected: "files pattern",
 		},
 		{
-			Name:     "invalid only pattern",
-			YAML:     "only:\n  - 'src/[unclosed/**'\n",
-			Expected: "only pattern",
+			Name:     "empty negated files pattern",
+			YAML:     "files:\n  - '!'\n",
+			Expected: "files pattern",
 		},
 		{
 			Name:     "invalid component pattern",

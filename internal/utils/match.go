@@ -17,8 +17,13 @@ func ValidateGlobstar(pattern string) bool {
 
 // GlobstarMatchOrdered evaluates an ordered list of glob patterns where a leading '!'
 // negates earlier matches (last matching pattern wins, like .gitignore).
+// If the first pattern starts with '!', matching starts as true so exclusion-only
+// lists (e.g. ['!**/generated/**']) include everything else.
 func GlobstarMatchOrdered(patterns []string, check string) (bool, error) {
-	matched := false
+	if len(patterns) == 0 {
+		return false, nil
+	}
+	matched := strings.HasPrefix(patterns[0], "!")
 	for _, p := range patterns {
 		pattern, negate := strings.CutPrefix(p, "!")
 		ok, err := GlobstarMatch(pattern, check)

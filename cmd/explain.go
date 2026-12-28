@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"errors"
-	"os"
 	"slices"
 	"strings"
 
@@ -58,11 +57,6 @@ func ExplainCmd(cfgF func(targetFiles ...string) (*config.Config, error)) *cobra
 
 			parser := language.NewParser(lang)
 			applyConfigToParser(parser, cfg)
-
-			cwd, _ := os.Getwd()
-			tempCfg := config.Config{Path: cwd, Only: args}
-			tempCfg.EnsureAbsPaths()
-			parser.Include = tempCfg.Only
 
 			deps, err := explain.Explain[*language.FileInfo](
 				parser,

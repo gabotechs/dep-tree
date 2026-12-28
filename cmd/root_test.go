@@ -76,14 +76,14 @@ func TestRoot(t *testing.T) {
 			Name: "tree .root_test/main.py --json",
 		},
 		{
-			Name: "tree .root_test/main.py --json --exclude .root_test/dep.py",
+			Name: "tree .root_test/main.py --json --files !.root_test/dep.py",
 		},
 		{
-			Name:              "tree .root_test/main.py --json --exclude .root_test/*.py",
+			Name:              "tree .root_test/main.py --json --files !.root_test/*.py",
 			JustExpectAtLeast: 90,
 		},
 		{
-			Name: "tree .root_test/main.py --json --exclude .root_test/d*.py",
+			Name: "tree .root_test/main.py --json --files !.root_test/d*.py",
 		},
 		{
 			Name: "tree .root_test/main.py --json --config .root_test/.dep-tree.yml",
@@ -385,7 +385,7 @@ func TestWorkingDirectoryIndependence(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o700))
 
 		writeFiles(t, repo, map[string]string{
-			".dep-tree.yml": "exclude:\n  - '**/stage.rs'\n",
+			".dep-tree.yml": "files:\n  - '!**/stage.rs'\n",
 			"Cargo.toml":    "[workspace]\nmembers = [\"datafusion/distributed\"]\n",
 			"datafusion/distributed/Cargo.toml": `[package]
 name = "datafusion-distributed"
@@ -433,7 +433,7 @@ use helper::help;
 		require.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o700))
 
 		writeFiles(t, outer, map[string]string{
-			".dep-tree.yml": "exclude:\n  - '**/helper.rs'\n",
+			".dep-tree.yml": "files:\n  - '!**/helper.rs'\n",
 		})
 		writeFiles(t, repo, map[string]string{
 			"Cargo.toml":    "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
@@ -581,4 +581,57 @@ func TestCheckComponentsCLI(t *testing.T) {
 	require.Contains(t, stderr.String(), "Warnings:")
 	require.Contains(t, stderr.String(), "[app -> legacy] src/app/main.py -> src/legacy/old.py")
 	require.Contains(t, stderr.String(), "migrate off legacy")
+}
+
+func TestFilesFilterCLI(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o700))
+	for rel, body := range map[string]string{
+		"pyproject.toml":  "[project]\nname = \"demo\"\n",
+		"src/main.py":     "from src.gen import drop, keep\nfrom src import util\n",
+		"src/gen/drop.py": "X = 1\n",
+		"src/gen/keep.py": "Y = 2\n",
+		"src/util.py":     "Z = 3\n",
+		".dep-tree.yml": `files:
+  - 'src/**'
+  - '!src/gen/**'
+  - 'src/gen/keep.py'
+`,
+	} {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o700))
+		require.NoError(t, os.WriteFile(full, []byte(body), 0o600))
+	}
+
+	t.Chdir(root)
+
+	runOut := func(args ...string) string {
+		t.Helper()
+		cmd := NewRoot(args)
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		require.NoError(t, cmd.Execute())
+		return out.String()
+	}
+
+	t.Run("ordered config files include, exclude, and re-include", func(t *testing.T) {
+		out := runOut("tree", "src/main.py", "--json")
+		require.Contains(t, out, "src/util.py")
+		require.Contains(t, out, "src/gen/keep.py")
+		require.NotContains(t, out, "src/gen/drop.py")
+	})
+
+	t.Run("CLI --files appends after config files", func(t *testing.T) {
+		out := runOut("tree", "src/main.py", "--json", "--files", "!src/util.py", "--files", "src/gen/drop.py")
+		require.NotContains(t, out, "src/util.py")
+		require.Contains(t, out, "src/gen/keep.py")
+		require.Contains(t, out, "src/gen/drop.py")
+	})
+
+	t.Run("explain honors config files", func(t *testing.T) {
+		out := runOut("explain", "src/main.py", "src/**/*.py")
+		require.Contains(t, out, "src/util.py")
+		require.Contains(t, out, "src/gen/keep.py")
+		require.NotContains(t, out, "src/gen/drop.py")
+	})
 }
