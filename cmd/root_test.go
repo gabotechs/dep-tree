@@ -22,9 +22,13 @@ import (
 const testFolder = ".root_test"
 
 func TestRoot(t *testing.T) {
+	absTestFolder, err := filepath.Abs(testFolder)
+	require.NoError(t, err)
+
 	tests := []struct {
 		Name              string
 		JustExpectAtLeast int
+		InEmptyDir        bool
 	}{
 		{
 			Name:              "",
@@ -56,7 +60,8 @@ func TestRoot(t *testing.T) {
 			Name: "random.py",
 		},
 		{
-			Name: "check",
+			Name:       "check",
+			InEmptyDir: true,
 		},
 		{
 			Name: "check --config .root_test/.dep-tree.yml",
@@ -108,6 +113,11 @@ func TestRoot(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.Name, func(t *testing.T) {
+			if tt.InEmptyDir {
+				dir := t.TempDir()
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, ".git"), 0o700))
+				t.Chdir(dir)
+			}
 			args := strings.Split(tt.Name, " ")
 			if tt.Name == "" {
 				args = []string{}
@@ -129,9 +139,9 @@ func TestRoot(t *testing.T) {
 				}
 			} else {
 				if err != nil {
-					utils.GoldenTest(t, filepath.Join(testFolder, name), err.Error())
+					utils.GoldenTest(t, filepath.Join(absTestFolder, name), err.Error())
 				} else {
-					utils.GoldenTest(t, filepath.Join(testFolder, name), b.String())
+					utils.GoldenTest(t, filepath.Join(absTestFolder, name), b.String())
 				}
 			}
 		})
@@ -442,7 +452,7 @@ use helper::help;
 		sub := filepath.Join(repo, "src")
 		require.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o700))
 		writeFiles(t, repo, map[string]string{
-			".dep-tree.yml":  "check:\n  entrypoints:\n    - src/main.py\n  deny:\n    'src/main.py':\n      - 'src/secret.py'\n",
+			".dep-tree.yml":  "check:\n  entrypoints:\n    - src/main.py\n  components:\n    main:\n      in: src/main.py\n      mayDependOn: []\n    secret:\n      in: src/secret.py\n      mayDependOn: []\n",
 			"pyproject.toml": "[project]\nname = \"demo\"\n",
 			"src/secret.py":  "X = 1\n",
 			"src/main.py":    "from src import secret\n",
@@ -483,7 +493,7 @@ func TestCheckEntrypoints(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nimport \"example.com/demo/pkg/a\"\n\nfunc main() { _ = a.X }\n"), 0o600))
 
 		cfgPath := filepath.Join(root, ".dep-tree.yml")
-		cfgYAML := "check:\n  entrypoints:\n    - main.go\n  deny:\n    'pkg/a/**':\n      - 'pkg/b/**'\n"
+		cfgYAML := "check:\n  entrypoints:\n    - main.go\n  components:\n    main:\n      in: main.go\n      mayDependOn: [a]\n    a:\n      in: 'pkg/a/**'\n      mayDependOn: []\n    b:\n      in: 'pkg/b/**'\n      mayDependOn: []\n"
 		require.NoError(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0o600))
 
 		err := NewRoot([]string{"check", "--config", cfgPath}).Execute()
@@ -499,7 +509,7 @@ func TestCheckEntrypoints(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(root, "src", "entry.py"), []byte("from src import secret\n"), 0o600))
 
 		cfgPath := filepath.Join(root, ".dep-tree.yml")
-		cfgYAML := "check:\n  entrypoints:\n    - 'src/*'\n  deny:\n    'src/entry.py':\n      - 'src/secret.py'\n"
+		cfgYAML := "check:\n  entrypoints:\n    - 'src/*'\n  components:\n    entry:\n      in: src/entry.py\n      mayDependOn: []\n    secret:\n      in: src/secret.py\n      mayDependOn: []\n"
 		require.NoError(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0o600))
 
 		err := NewRoot([]string{"check", "--config", cfgPath}).Execute()
@@ -531,4 +541,44 @@ func TestCheckEntrypoints(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), cfgPath)
 	})
+}
+
+func TestCheckComponentsCLI(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "pyproject.toml"), []byte("[project]\nname = \"demo\"\n"), 0o600))
+	for rel, body := range map[string]string{
+		"src/app/main.py":     "from src.legacy import old\nfrom src.utils import helper\n",
+		"src/legacy/old.py":   "X = 1\n",
+		"src/utils/helper.py": "Y = 2\n",
+		".dep-tree.yaml": `check:
+  entrypoints:
+    - src/app/main.py
+  components:
+    app:
+      in: src/app/**
+      mayDependOn: []
+      warnDependOn:
+        - to: legacy
+          reason: migrate off legacy
+    legacy:
+      in: src/legacy/**
+      mayDependOn: []
+    utils:
+      in: src/utils/**
+      common: true
+      mayDependOn: []
+`,
+	} {
+		full := filepath.Join(root, rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o700))
+		require.NoError(t, os.WriteFile(full, []byte(body), 0o600))
+	}
+
+	cmd := NewRoot([]string{"check", "--config", filepath.Join(root, ".dep-tree.yaml")})
+	var stderr bytes.Buffer
+	cmd.SetErr(&stderr)
+	require.NoError(t, cmd.Execute())
+	require.Contains(t, stderr.String(), "Warnings:")
+	require.Contains(t, stderr.String(), "[app -> legacy] src/app/main.py -> src/legacy/old.py")
+	require.Contains(t, stderr.String(), "migrate off legacy")
 }

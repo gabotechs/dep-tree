@@ -152,8 +152,6 @@ func parseConfigFile(cfgPath string) (*Config, error) {
 	if err := decoder.Decode(cfg); err != nil {
 		return nil, fmt.Errorf(`config file "%s" is not a valid yml file: %w`, cfgPath, err)
 	}
-	if err := cfg.Check.Init(cfg.Path); err != nil {
-		return nil, fmt.Errorf(`config file "%s" is not valid: %w`, cfgPath, err)
-	}
+	cfg.Check.Init(cfg.Path)
 	return cfg, nil
 }

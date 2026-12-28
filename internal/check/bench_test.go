@@ -57,20 +57,34 @@ func BenchmarkCheck(b *testing.B) {
 		Path:                      root,
 		Entrypoints:               []string{entryRel},
 		AllowCircularDependencies: false,
-		WhiteList: map[string]WhiteListEntries{
-			"src/domain/**": {To: []string{"src/domain/**", "src/infra/**", "src/shared/**"}},
-			"src/shared/**": {To: []string{"src/shared/**"}},
-		},
-		BlackList: map[string][]BlackListEntry{
-			"src/shared/**":   {{To: "src/app/**"}, {To: "src/features/**"}},
-			"src/domain/**":   {{To: "src/app/**"}, {To: "src/features/**"}},
-			"src/features/**": {{To: "src/app/**"}},
+		Components: map[string]Component{
+			"app": {
+				In:          StringList{"src/app/**"},
+				MayDependOn: []string{"features", "domain", "infra"},
+			},
+			"features": {
+				In:          StringList{"src/features/**"},
+				MayDependOn: []string{"domain", "infra"},
+			},
+			"domain": {
+				In:          StringList{"src/domain/**"},
+				MayDependOn: []string{"infra"},
+			},
+			"infra": {
+				In:          StringList{"src/infra/**"},
+				MayDependOn: []string{},
+			},
+			"shared": {
+				In:          StringList{"src/shared/**"},
+				Common:      true,
+				MayDependOn: []string{},
+			},
 		},
 	}
 
 	b.ResetTimer()
 	for b.Loop() {
-		if err := Check[struct{}](parser, cfg, nil); err != nil {
+		if _, err := Check[struct{}](parser, cfg, nil); err != nil {
 			b.Fatal(err)
 		}
 	}

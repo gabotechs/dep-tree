@@ -5,7 +5,7 @@ exclude:
   - 'some-glob-pattern/**/*.ts'
 
 # The only files that will be included by dep-tree. If a file does not
-# match any of the provided patters, it is ignored.
+# match any of the provided patterns, it is ignored.
 only:
   - 'some-glob-pattern/**/*.ts'
 
@@ -30,73 +30,63 @@ only:
 # but CLI rendering is slightly better with this set to `true`.
 unwrapExports: false
 
-# Check configuration for the `dep-tree check` command. Dep Tree will check for dependency
-# violation rules declared here, and fail if there is at least one unsatisfied rule.
+# Check configuration for the `dep-tree check` command. Dep Tree validates that every
+# file reachable from `entrypoints` belongs to a declared component and only imports
+# allowed dependencies.
 check:
-  # These are the entrypoints to your application. Dependencies will be checked with
-  # these files as root nodes. Typically, an application has only one entrypoint, which
-  # is the executable file (`src/index.ts`, `main.py`, `src/lib.rs`, ...), but here
-  # you can declare as many as you want.
+  # Entrypoints to your application (supports glob patterns). Typically an application
+  # has one entrypoint (`src/index.ts`, `main.py`, `src/lib.rs`, `main.go`), but you can
+  # declare as many as you want.
   entrypoints:
     - src/index.ts
 
-  # Whether to allow circular dependencies or not. Languages typically allow
-  # having circular dependencies, but that has an impact in execution path
-  # traceability, so you might want to disallow it.
+  # Whether to allow circular dependencies or not.
   allowCircularDependencies: false
 
-  # map from glob pattern to array of glob patterns that determines the exclusive allowed
-  # dependencies that a file matching a key glob pattern might have. If file that
-  # matches a key glob pattern depends on another file that does not match any of
-  # the glob patterns declared in the values array, the check will fail.
-  allow:
-    # example: any file in `src/products` can only depend on files that are also
-    # in the `src/products` folder or in the `src/helpers` folder.
-    'src/products/**':
-      - 'src/products/**'
-      - 'src/helpers/**'
-    # additionally, instead of providing a simple list of allowed dependencies, you
-    # can also provide the reason for this restriction to exist, that way, when if the
-    # check fails, an informative error is displayed through stderr.
-    'src/users/**':
-      to:
-       - 'src/helpers/**'
-      reason: The Users domain is only allowed to import helper code, nothing else
+  # Architectural components and their allowed dependencies.
+  # Every file in the dependency graph must belong to exactly one component, and every
+  # component must match at least one file. `mayDependOn` is required on every component
+  # — use `[]` for leaf components.
+  components:
+    app:
+      description: Application entrypoint and top-level wiring
+      in: src/index.ts
+      mayDependOn:
+        - products
+        - domain
 
-  # map from glob pattern to array of glob patterns that determines forbidden
-  # dependencies. If a file that matches a key glob pattern depends on another
-  # file that matches at least one of the glob patterns declared in the values
-  # array, the check will fail.
-  deny:
-    # example: files inside `src/products` cannot depend on files inside `src/users`,
-    # as they are supposed to belong to different domains.
-    'src/products/**':
-      - 'src/users/**'
-    # additionally, instead of providing a simple list of forbidden dependencies, you
-    # can also provide the reason for each individual restriction to exist. If one of
-    # these rules is broken, the reason will be displayed through stderr
-    'src/users/**':
-      - to: 'src/products/**'
-        reason: The Users domain should not import anything from the Products domain
-      - to: 'src/orders/**'
-        reason: The Users domain should not import anything from the Orders domain
+    products:
+      description: Products feature module
+      in: src/products/**
+      mayDependOn:
+        - domain
+      # List legacy or discouraged dependencies in `warnDependOn` to emit
+      # non-failing warnings instead of errors while migrating away from them.
+      warnDependOn:
+        - to: legacy
+          reason: Migrate products off legacy helpers
 
-  # typically, in a project, there is a set of files that are always good to depend
-  # on, because they are supposed to be common helpers, or parts that are actually
-  # designed to be widely depended on. This allows you to create aliases to group
-  # of files that are meant to be widely depended on, so that you can reference
-  # them afterward in the `allow` or `deny` sections.
-  aliases:
-    # example: this 'common' entry will be available in the other sections:
-    #
-    # check:
-    #   allow:
-    #     'src/products/**':
-    #       - 'common'
-    'common':
-      - 'src/helpers/**'
-      - 'src/utils/**'
-      - 'src/generated/**'
+    # Patterns in `in` are evaluated in order and support `!` negation (like .gitignore).
+    domain:
+      description: Core business logic
+      in:
+        - src/domain/**
+        - '!src/domain/legacy/**'
+      mayDependOn: []
+
+    legacy:
+      description: Deprecated helpers scheduled for removal
+      in: src/domain/legacy/**
+      mayDependOn: []
+
+    # `common: true` makes a component implicitly importable by all other components.
+    shared:
+      description: Low-level shared utilities
+      in:
+        - src/helpers/**
+        - src/utils/**
+      common: true
+      mayDependOn: []
 
 # JavaScript and TypeScript specific settings.
 js:

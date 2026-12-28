@@ -2,21 +2,29 @@ package check
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/gabotechs/dep-tree/internal/graph"
-	"github.com/gabotechs/dep-tree/internal/utils"
 )
+
+type componentCheckResult struct {
+	unclassified []string
+	overlapping  []string
+	empty        []string
+	violations   []string
+	warnings     []string
+}
 
 func Check[T any](
 	parser graph.NodeParser[T],
 	cfg *Config,
 	callbacks graph.LoadCallbacks[T],
-) error {
-	// 1. build the graph.
+) ([]string, error) {
+	// 1. Build the graph.
 	files := make([]string, len(cfg.Entrypoints))
 	for i, file := range cfg.Entrypoints {
 		if filepath.IsAbs(file) {
@@ -27,143 +35,171 @@ func Check[T any](
 	}
 
 	g := graph.NewGraph[T]()
-	err := g.Load(files, parser, callbacks)
-	if err != nil {
-		return err
+	if err := g.Load(files, parser, callbacks); err != nil {
+		return nil, err
 	}
 
-	// 2. Check for rule violations in the graph.
-	whiteListKeys := slices.Sorted(maps.Keys(cfg.WhiteList))
-	blackListKeys := slices.Sorted(maps.Keys(cfg.BlackList))
-	sb := strings.Builder{}
-	for _, node := range g.AllNodes() {
-		for _, dep := range g.FromId(node.Id) {
-			from, to := cfg.rel(node.Id), cfg.rel(dep.Id)
-			pass, reason, err := cfg.checkWithKeys(from, to, whiteListKeys, blackListKeys)
-			if err != nil {
-				return err
-			} else if !pass {
-				sb.WriteString("- ")
-				sb.WriteString(from)
-				sb.WriteString(" -> ")
-				sb.WriteString(to)
-				if reason != "" {
-					for _, line := range strings.Split(reason, "\n") {
-						sb.WriteString("\n  ")
-						sb.WriteString(line)
-					}
-				}
-				sb.WriteString("\n")
-			}
-		}
+	// 2. Check component architecture boundaries.
+	compRes, err := checkComponents(cfg, g)
+	if err != nil {
+		return nil, err
 	}
+
+	var sb strings.Builder
+	for _, v := range compRes.violations {
+		sb.WriteString(v)
+		sb.WriteString("\n")
+	}
+	writeSection(&sb, "unclassified files (do not belong to any component):", compRes.unclassified)
+	writeSection(&sb, "overlapping components (files must belong to exactly one component):", compRes.overlapping)
+	writeSection(&sb, "empty components (matched no files):", compRes.empty)
+
 	// 3. Check for cycles.
 	if !cfg.AllowCircularDependencies {
-		cycles := g.RemoveCycles(nil)
-		if len(cycles) > 0 {
-			if sb.Len() > 0 {
-				sb.WriteString("\n")
-			}
-			sb.WriteString("detected circular dependencies:")
-			sb.WriteString("\n")
-		}
-		for _, cycle := range cycles {
-			formattedCycleStack := make([]string, len(cycle.Stack))
-			for i, el := range cycle.Stack {
-				formattedCycleStack[i] = cfg.rel(el)
-			}
+		writeCycles(cfg, g, &sb)
+	}
 
-			sb.WriteString("- ")
-			sb.WriteString(strings.Join(formattedCycleStack, " -> "))
-			sb.WriteString("\n")
-		}
+	if sb.Len() > 0 {
+		return compRes.warnings, errors.New("Check failed, the following dependencies are not allowed:\n" + sb.String())
 	}
-	errorMsg := sb.String()
-	if len(errorMsg) > 0 {
-		return errors.New("Check failed, the following dependencies are not allowed:\n" + errorMsg)
-	}
-	return nil
+	return compRes.warnings, nil
 }
 
-func (c *Config) matchesFrom(key, from string) (bool, error) {
-	if patterns, ok := c.Aliases[key]; ok {
-		for _, p := range patterns {
-			matched, err := utils.GlobstarMatch(p, from)
-			if err != nil || matched {
-				return matched, err
-			}
-		}
-		return false, nil
+func checkComponents[T any](cfg *Config, g *graph.Graph[T]) (*componentCheckResult, error) {
+	res := &componentCheckResult{}
+	if len(cfg.Components) == 0 {
+		return res, nil
 	}
-	return utils.GlobstarMatch(key, from)
+	compNames := slices.Sorted(maps.Keys(cfg.Components))
+	fileComp, err := classifyFiles(cfg, g, compNames, res)
+	if err != nil {
+		return nil, err
+	}
+	checkComponentEdges(cfg, g, compNames, fileComp, res)
+	return res, nil
 }
 
-func (c *Config) whiteListCheck(from, to string, keys []string) (bool, string, error) {
-	for _, k := range keys {
-		rule := c.WhiteList[k]
-		doesMatch, err := c.matchesFrom(k, from)
-		if err != nil {
-			return false, "", err
+func classifyFiles[T any](cfg *Config, g *graph.Graph[T], compNames []string, res *componentCheckResult) (map[string]string, error) {
+	fileComp := make(map[string]string, len(g.AllNodes()))
+	usedComps := make(map[string]bool, len(compNames))
+
+	for _, node := range g.AllNodes() {
+		relPath := cfg.rel(node.Id)
+		var matched []string
+		for _, name := range compNames {
+			ok, err := cfg.Components[name].matches(relPath)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				matched = append(matched, name)
+				usedComps[name] = true
+			}
 		}
-		if !doesMatch {
+		switch len(matched) {
+		case 0:
+			res.unclassified = append(res.unclassified, "- "+relPath)
+		case 1:
+			fileComp[node.Id] = matched[0]
+		default:
+			res.overlapping = append(res.overlapping, fmt.Sprintf("- %s (matches: %s)", relPath, strings.Join(matched, ", ")))
+		}
+	}
+
+	for _, name := range compNames {
+		if !usedComps[name] {
+			res.empty = append(res.empty, "- "+name)
+		}
+	}
+	return fileComp, nil
+}
+
+func checkComponentEdges[T any](cfg *Config, g *graph.Graph[T], compNames []string, fileComp map[string]string, res *componentCheckResult) {
+	usedWarnDeps := make(map[[2]string]bool)
+	for _, node := range g.AllNodes() {
+		fromName, okFrom := fileComp[node.Id]
+		if !okFrom {
 			continue
 		}
-		allowed := false
-		for _, dest := range rule.To {
-			shouldPass, err := utils.GlobstarMatch(dest, to)
-			if err != nil {
-				return false, "", err
+		fromComp := cfg.Components[fromName]
+		for _, dep := range g.FromId(node.Id) {
+			toName, okTo := fileComp[dep.Id]
+			if !okTo || fromName == toName {
+				continue
 			}
-			if shouldPass {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			return false, rule.Reason, nil
-		}
-	}
-	return true, "", nil
-}
+			toComp := cfg.Components[toName]
+			from, to := cfg.rel(node.Id), cfg.rel(dep.Id)
 
-func (c *Config) blackListCheck(from, to string, keys []string) (bool, string, error) {
-	for _, k := range keys {
-		v := c.BlackList[k]
-		doesMatch, err := c.matchesFrom(k, from)
-		if err != nil {
-			return false, "", err
-		}
-		if doesMatch {
-			for _, rule := range v {
-				shouldReject, err := utils.GlobstarMatch(rule.To, to)
-				if err != nil {
-					return false, "", err
-				}
-				if shouldReject {
-					return false, rule.Reason, nil
-				}
+			if warnRule, ok := fromComp.findWarnDep(toName); ok {
+				usedWarnDeps[[2]string{fromName, toName}] = true
+				res.warnings = append(res.warnings, formatEdgeMessage(fromName, toName, from, to, warnRule.Reason))
+			} else if !slices.Contains(fromComp.MayDependOn, toName) && !toComp.Common {
+				res.violations = append(res.violations, formatEdgeMessage(fromName, toName, from, to, ""))
 			}
 		}
 	}
 
-	return true, "", nil
-}
-
-func (c *Config) checkWithKeys(from, to string, whiteListKeys, blackListKeys []string) (bool, string, error) {
-	pass, reason, err := c.blackListCheck(from, to, blackListKeys)
-	if err != nil || !pass {
-		return pass, reason, err
+	for _, name := range compNames {
+		for _, dep := range cfg.Components[name].WarnDependOn {
+			if !usedWarnDeps[[2]string{name, dep.To}] {
+				res.warnings = append(res.warnings, fmt.Sprintf("- [%s -> %s] warning dependency is no longer used and can be removed", name, dep.To))
+			}
+		}
 	}
-	return c.whiteListCheck(from, to, whiteListKeys)
 }
 
-func (c *Config) Check(from, to string) (bool, string, error) {
-	return c.checkWithKeys(
-		from,
-		to,
-		slices.Sorted(maps.Keys(c.WhiteList)),
-		slices.Sorted(maps.Keys(c.BlackList)),
-	)
+func formatEdgeMessage(fromComp, toComp, from, to, reason string) string {
+	var sb strings.Builder
+	sb.WriteString("- [")
+	sb.WriteString(fromComp)
+	sb.WriteString(" -> ")
+	sb.WriteString(toComp)
+	sb.WriteString("] ")
+	sb.WriteString(from)
+	sb.WriteString(" -> ")
+	sb.WriteString(to)
+	if reason != "" {
+		for _, line := range strings.Split(reason, "\n") {
+			sb.WriteString("\n  ")
+			sb.WriteString(line)
+		}
+	}
+	return sb.String()
+}
+
+func writeSection(sb *strings.Builder, header string, lines []string) {
+	if len(lines) == 0 {
+		return
+	}
+	if sb.Len() > 0 {
+		sb.WriteString("\n")
+	}
+	sb.WriteString(header)
+	sb.WriteString("\n")
+	for _, line := range lines {
+		sb.WriteString(line)
+		sb.WriteString("\n")
+	}
+}
+
+func writeCycles[T any](cfg *Config, g *graph.Graph[T], sb *strings.Builder) {
+	cycles := g.RemoveCycles(nil)
+	if len(cycles) == 0 {
+		return
+	}
+	if sb.Len() > 0 {
+		sb.WriteString("\n")
+	}
+	sb.WriteString("detected circular dependencies:\n")
+	for _, cycle := range cycles {
+		formattedCycleStack := make([]string, len(cycle.Stack))
+		for i, el := range cycle.Stack {
+			formattedCycleStack[i] = cfg.rel(el)
+		}
+		sb.WriteString("- ")
+		sb.WriteString(strings.Join(formattedCycleStack, " -> "))
+		sb.WriteString("\n")
+	}
 }
 
 func (c *Config) rel(p string) string {

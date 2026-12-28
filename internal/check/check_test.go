@@ -16,7 +16,7 @@ func TestCheck(t *testing.T) {
 		Failure string
 	}{
 		{
-			Name: "Simple",
+			Name: "Component violations and circular dependencies",
 			Spec: [][]int{
 				0: {1, 2, 3},
 				1: {2, 4},
@@ -26,45 +26,17 @@ func TestCheck(t *testing.T) {
 			},
 			Config: &Config{
 				Entrypoints: []string{"0"},
-				WhiteList: map[string]WhiteListEntries{
-					"4": {},
-				},
-				BlackList: map[string][]BlackListEntry{
-					"0": {{To: "3"}},
-				},
-			},
-			Failure: `
-Check failed, the following dependencies are not allowed:
-- 0 -> 3
-- 4 -> 3
-
-detected circular dependencies:
-- 3 -> 4 -> 3`,
-		},
-		{
-			Name: "With description",
-			Spec: [][]int{
-				0: {1, 2, 3},
-				1: {2, 4},
-				2: {3, 4},
-				3: {4},
-				4: {3},
-			},
-			Config: &Config{
-				Entrypoints: []string{"0"},
-				WhiteList: map[string]WhiteListEntries{
-					"4": {Reason: "4 Should not be importing anything"},
-				},
-				BlackList: map[string][]BlackListEntry{
-					"0": {{To: "3", Reason: "0 should not import 3"}},
+				Components: map[string]Component{
+					"a": {In: StringList{"0"}, MayDependOn: []string{"b"}},
+					"b": {In: StringList{"1", "2"}, MayDependOn: []string{"c", "d"}},
+					"c": {In: StringList{"3"}, MayDependOn: []string{"d"}},
+					"d": {In: StringList{"4"}, MayDependOn: []string{}},
 				},
 			},
 			Failure: `
 Check failed, the following dependencies are not allowed:
-- 0 -> 3
-  0 should not import 3
-- 4 -> 3
-  4 Should not be importing anything
+- [a -> c] 0 -> 3
+- [d -> c] 4 -> 3
 
 detected circular dependencies:
 - 3 -> 4 -> 3`,
@@ -75,7 +47,7 @@ detected circular dependencies:
 		t.Run(tt.Name, func(t *testing.T) {
 			a := require.New(t)
 
-			err := Check[[]int](
+			_, err := Check[[]int](
 				&graph.TestParser{Spec: tt.Spec},
 				tt.Config,
 				nil,
@@ -104,7 +76,7 @@ func TestCheck_Cycles(t *testing.T) {
 			}
 		}
 
-		err := Check[[]int](
+		_, err := Check[[]int](
 			&graph.TestParser{Spec: spec},
 			&Config{Entrypoints: []string{"0"}},
 			nil,
@@ -120,7 +92,7 @@ func TestCheck_Cycles(t *testing.T) {
 			1: {0},
 		}
 
-		err := Check[[]int](
+		_, err := Check[[]int](
 			&graph.TestParser{Spec: spec},
 			&Config{
 				Entrypoints:               []string{"0"},
@@ -143,7 +115,7 @@ func TestCheck_Cycles(t *testing.T) {
 			},
 		}
 
-		err := Check[struct{}](
+		_, err := Check[struct{}](
 			parser,
 			&Config{
 				Path:        root,
