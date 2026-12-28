@@ -1,6 +1,8 @@
 ---
 name: release
 description: Release dep-tree across GitHub, Homebrew, npm (@dep-tree/cli), and PyPI (python-dep-tree), or catch up lagging targets for an existing version. Use when releasing or publishing dep-tree.
+metadata:
+  internal: true
 ---
 
 # Release `dep-tree`
