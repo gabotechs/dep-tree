@@ -1,6 +1,86 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/gabotechs/dep-tree/main/docs/schema.v1.json",
+  "definitions": {
+    "components": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[^/]+$"
+      },
+      "patternProperties": {
+        "^[^/]+$": {
+          "$ref": "#/definitions/component"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Architectural components and their allowed dependencies. Nested components are private to their parent's subtree."
+    },
+    "component": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string",
+          "description": "Human-readable description of what this component owns."
+        },
+        "in": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Ordered glob pattern(s) matching files in this component. Prefix with '!' to exclude earlier matches (like .gitignore). Nested child components carve out matching files from their ancestors."
+        },
+        "common": {
+          "type": "boolean",
+          "description": "When true, any component with visibility to this component (all components if top-level, or components within the parent's subtree if nested) may implicitly depend on it."
+        },
+        "mayDependOn": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Components this component may depend on (use [] for leaf components)."
+        },
+        "warnDependOn": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "Name or path (e.g. parent/child) of the target component."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Explanation shown when warning on this dependency."
+                  }
+                },
+                "required": ["to"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "description": "Legacy or discouraged component dependencies that emit non-failing warnings instead of errors. May reference private sub-components by path (e.g. parent/child) while migrating away from them."
+        },
+        "components": {
+          "$ref": "#/definitions/components"
+        }
+      },
+      "required": ["in", "mayDependOn"],
+      "additionalProperties": false
+    }
+  },
   "type": "object",
   "properties": {
     "$schema": {
@@ -33,73 +113,7 @@
           "description": "Whether circular dependencies are allowed in the project."
         },
         "components": {
-          "type": "object",
-          "patternProperties": {
-            ".*": {
-              "type": "object",
-              "properties": {
-                "description": {
-                  "type": "string",
-                  "description": "Human-readable description of what this component owns."
-                },
-                "in": {
-                  "oneOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  ],
-                  "description": "Ordered glob pattern(s) matching files in this component. Prefix with '!' to exclude earlier matches (like .gitignore)."
-                },
-                "common": {
-                  "type": "boolean",
-                  "description": "When true, any other component may implicitly depend on this component."
-                },
-                "mayDependOn": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "description": "Components this component may depend on (use [] for leaf components)."
-                },
-                "warnDependOn": {
-                  "type": "array",
-                  "items": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "to": {
-                            "type": "string",
-                            "description": "Name of the target component."
-                          },
-                          "reason": {
-                            "type": "string",
-                            "description": "Explanation shown when warning on this dependency."
-                          }
-                        },
-                        "required": ["to"],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Legacy or discouraged component dependencies that emit non-failing warnings instead of errors."
-                }
-              },
-              "required": ["in", "mayDependOn"],
-              "additionalProperties": false
-            }
-          },
-          "additionalProperties": false,
-          "description": "Architectural components and their allowed dependencies."
+          "$ref": "#/definitions/components"
         }
       },
       "required": [],

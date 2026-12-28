@@ -3,9 +3,7 @@ package check
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/gabotechs/dep-tree/internal/graph"
@@ -70,79 +68,106 @@ func checkComponents[T any](cfg *Config, g *graph.Graph[T]) (*componentCheckResu
 	if len(cfg.Components) == 0 {
 		return res, nil
 	}
-	compNames := slices.Sorted(maps.Keys(cfg.Components))
-	fileComp, err := classifyFiles(cfg, g, compNames, res)
+	idx, err := cfg.resolveComponents()
 	if err != nil {
 		return nil, err
 	}
-	checkComponentEdges(cfg, g, compNames, fileComp, res)
+	fileComp, err := classifyFiles(cfg, g, idx, res)
+	if err != nil {
+		return nil, err
+	}
+	checkComponentEdges(cfg, g, idx, fileComp, res)
 	return res, nil
 }
 
-func classifyFiles[T any](cfg *Config, g *graph.Graph[T], compNames []string, res *componentCheckResult) (map[string]string, error) {
+func classifyFiles[T any](cfg *Config, g *graph.Graph[T], idx *componentIndex, res *componentCheckResult) (map[string]string, error) {
 	fileComp := make(map[string]string, len(g.AllNodes()))
-	usedComps := make(map[string]bool, len(compNames))
+	usedComps := make(map[string]bool, len(idx.order))
 
 	for _, node := range g.AllNodes() {
 		relPath := cfg.rel(node.Id)
 		var matched []string
-		for _, name := range compNames {
-			ok, err := cfg.Components[name].matches(relPath)
+		for _, id := range idx.order {
+			ok, err := idx.byID[id].comp.matches(relPath)
 			if err != nil {
 				return nil, err
 			}
 			if ok {
-				matched = append(matched, name)
-				usedComps[name] = true
+				matched = append(matched, id)
 			}
 		}
-		switch len(matched) {
+		effective := filterShadowedAncestors(matched)
+		for _, id := range effective {
+			usedComps[id] = true
+		}
+		switch len(effective) {
 		case 0:
 			res.unclassified = append(res.unclassified, "- "+relPath)
 		case 1:
-			fileComp[node.Id] = matched[0]
+			fileComp[node.Id] = effective[0]
 		default:
-			res.overlapping = append(res.overlapping, fmt.Sprintf("- %s (matches: %s)", relPath, strings.Join(matched, ", ")))
+			res.overlapping = append(res.overlapping, fmt.Sprintf("- %s (matches: %s)", relPath, strings.Join(effective, ", ")))
 		}
 	}
 
-	for _, name := range compNames {
-		if !usedComps[name] {
-			res.empty = append(res.empty, "- "+name)
+	for _, id := range idx.order {
+		if !usedComps[id] {
+			res.empty = append(res.empty, "- "+id)
 		}
 	}
 	return fileComp, nil
 }
 
-func checkComponentEdges[T any](cfg *Config, g *graph.Graph[T], compNames []string, fileComp map[string]string, res *componentCheckResult) {
+func filterShadowedAncestors(matched []string) []string {
+	if len(matched) <= 1 {
+		return matched
+	}
+	effective := make([]string, 0, len(matched))
+	for _, candidate := range matched {
+		prefix := candidate + "/"
+		shadowed := false
+		for _, other := range matched {
+			if strings.HasPrefix(other, prefix) {
+				shadowed = true
+				break
+			}
+		}
+		if !shadowed {
+			effective = append(effective, candidate)
+		}
+	}
+	return effective
+}
+
+func checkComponentEdges[T any](cfg *Config, g *graph.Graph[T], idx *componentIndex, fileComp map[string]string, res *componentCheckResult) {
 	usedWarnDeps := make(map[[2]string]bool)
 	for _, node := range g.AllNodes() {
-		fromName, okFrom := fileComp[node.Id]
+		fromID, okFrom := fileComp[node.Id]
 		if !okFrom {
 			continue
 		}
-		fromComp := cfg.Components[fromName]
+		fromComp := idx.byID[fromID]
 		for _, dep := range g.FromId(node.Id) {
-			toName, okTo := fileComp[dep.Id]
-			if !okTo || fromName == toName {
+			toID, okTo := fileComp[dep.Id]
+			if !okTo || fromID == toID {
 				continue
 			}
-			toComp := cfg.Components[toName]
+			toComp := idx.byID[toID]
 			from, to := cfg.rel(node.Id), cfg.rel(dep.Id)
 
-			if warnRule, ok := fromComp.findWarnDep(toName); ok {
-				usedWarnDeps[[2]string{fromName, toName}] = true
-				res.warnings = append(res.warnings, formatEdgeMessage(fromName, toName, from, to, warnRule.Reason))
-			} else if !slices.Contains(fromComp.MayDependOn, toName) && !toComp.Common {
-				res.violations = append(res.violations, formatEdgeMessage(fromName, toName, from, to, ""))
+			if warnRule, ok := fromComp.warnDependOn[toID]; ok {
+				usedWarnDeps[[2]string{fromID, toID}] = true
+				res.warnings = append(res.warnings, formatEdgeMessage(fromID, toID, from, to, warnRule.Reason))
+			} else if _, allowed := fromComp.mayDependOn[toID]; !allowed && !(toComp.comp.Common && isVisible(fromID, toComp.parent)) {
+				res.violations = append(res.violations, formatEdgeMessage(fromID, toID, from, to, ""))
 			}
 		}
 	}
 
-	for _, name := range compNames {
-		for _, dep := range cfg.Components[name].WarnDependOn {
-			if !usedWarnDeps[[2]string{name, dep.To}] {
-				res.warnings = append(res.warnings, fmt.Sprintf("- [%s -> %s] warning dependency is no longer used and can be removed", name, dep.To))
+	for _, id := range idx.order {
+		for _, targetID := range idx.byID[id].warnTargets {
+			if !usedWarnDeps[[2]string{id, targetID}] {
+				res.warnings = append(res.warnings, fmt.Sprintf("- [%s -> %s] warning dependency is no longer used and can be removed", id, targetID))
 			}
 		}
 	}

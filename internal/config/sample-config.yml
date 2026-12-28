@@ -62,21 +62,22 @@ check:
       # List legacy or discouraged dependencies in `warnDependOn` to emit
       # non-failing warnings instead of errors while migrating away from them.
       warnDependOn:
-        - to: legacy
-          reason: Migrate products off legacy helpers
+        - to: domain/legacy
+          reason: Migrate products off legacy domain helpers
 
-    # Patterns in `in` are evaluated in order and support `!` negation (like .gitignore).
+    # Components may nest private sub-components under `components:`. Nested
+    # components are only visible within their parent's subtree and automatically
+    # carve out matching files from their parent's `in` patterns.
     domain:
       description: Core business logic
-      in:
-        - src/domain/**
-        - '!src/domain/legacy/**'
-      mayDependOn: []
-
-    legacy:
-      description: Deprecated helpers scheduled for removal
-      in: src/domain/legacy/**
-      mayDependOn: []
+      in: src/domain/**
+      mayDependOn:
+        - legacy
+      components:
+        legacy:
+          description: Deprecated internal helpers scheduled for removal
+          in: src/domain/legacy/**
+          mayDependOn: []
 
     # `common: true` makes a component implicitly importable by all other components.
     shared:

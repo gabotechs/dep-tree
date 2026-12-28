@@ -103,26 +103,26 @@ check:
       in: src/orders/**
       mayDependOn: [domain]
       # Non-failing warnings for known legacy coupling being migrated away.
+      # Unlike mayDependOn, warnDependOn may reference private sub-components by path.
       warnDependOn:
-        - to: legacy                  # or bare string `- legacy`
-          reason: Migrate orders off legacy helpers
+        - to: domain/legacy           # or bare string `- domain/legacy`
+          reason: Migrate orders off internal legacy helpers
 
     domain:
       description: Core business logic
-      in:
-        - src/domain/**
-        - '!src/domain/legacy/**'     # carve out subpaths cleanly with `!`
-      mayDependOn: []
-
-    legacy:
-      description: Deprecated helpers scheduled for removal
-      in: src/domain/legacy/**
-      mayDependOn: []
+      in: src/domain/**               # nested children carve out matching files automatically
+      mayDependOn: [legacy]
+      # Nested sub-components are private to their parent's subtree (like Go's internal/).
+      components:
+        legacy:
+          description: Deprecated internal helpers scheduled for removal
+          in: src/domain/legacy/**
+          mayDependOn: []
 
     shared:
       description: Low-level shared utilities
       in: [src/utils/**, src/helpers/**]
-      common: true                    # implicitly importable by all other components
+      common: true                    # implicitly importable within its visibility scope
       mayDependOn: []
 
 # Optional language settings:
@@ -136,11 +136,12 @@ python:
 
 ### Spec invariants
 
-1. **Exact-one ownership** (when `components` is non-empty): every file reachable from `entrypoints` must match **exactly one** component, and every component must match **at least one** reachable file.
-2. **Default-deny across components; always-allow within a component.** Cross-component imports are allowed only if the target is listed in `mayDependOn`, listed in `warnDependOn`, or marked `common: true`.
-3. **Explicit `mayDependOn` everywhere**: required on every component (`[]` for leaves). A target cannot appear in both `mayDependOn` and `warnDependOn`.
-4. **One language per config**: `dep-tree` infers a single language per invocation from `entrypoints`. In polyglot repos, colocate separate configs (e.g. `.dep-tree.yml` + `web/.dep-tree.yml`) and run `dep-tree check -c <path>` for each.
-5. **No legacy keys**: `exclude`, `only`, `--exclude`, `--only`, `check.allow`, `check.deny`, and `check.aliases` were removed and fail strict YAML parsing.
+1. **Exact-one ownership** (when `components` is non-empty): every file reachable from `entrypoints` must match **exactly one** component, and every component must match **at least one** reachable file. When a nested child's `in` matches files also matched by an ancestor, the deepest matching descendant claims them (if that leaves the ancestor with zero files, the ancestor fails as empty).
+2. **Default-deny across components; always-allow within a component.** Cross-component imports are allowed only if the target is listed in `mayDependOn`, listed in `warnDependOn`, or marked `common: true` within the caller's visibility scope.
+3. **Nested encapsulation (Go `internal/` semantics):** Components may nest private sub-components under `components:`. A nested component is only visible within its parent's subtree — `mayDependOn` outside that subtree fails validation, while `warnDependOn` may reference it by path (`parent/child`) to track legacy boundary leaks. Every nested component must still declare `in` and `mayDependOn`.
+4. **Explicit `mayDependOn` everywhere**: required on every component (`[]` for leaves). A target cannot appear in both `mayDependOn` and `warnDependOn`.
+5. **One language per config**: `dep-tree` infers a single language per invocation from `entrypoints`. In polyglot repos, colocate separate configs (e.g. `.dep-tree.yml` + `web/.dep-tree.yml`) and run `dep-tree check -c <path>` for each.
+6. **No legacy keys**: `exclude`, `only`, `--exclude`, `--only`, `check.allow`, `check.deny`, and `check.aliases` were removed and fail strict YAML parsing.
 
 ## Authoring or updating a spec
 

@@ -50,24 +50,24 @@ check:
       description: Dependency tree layout and JSON serializer
       in: internal/tree/**
       mayDependOn: [board, graph]
+      components:
+        board:
+          description: ASCII box/connector drawing primitives
+          in: internal/board/**
+          mayDependOn: []
 
     tui:
       description: Interactive terminal UI
       in: internal/tui/**
       mayDependOn: [ecs, graph, tree]
       warnDependOn:
-        - to: board
+        - to: tree/board
           reason: Prefer going through tree instead of importing board/graphics directly
-
-    board:
-      description: ASCII box/connector drawing primitives
-      in: internal/board/**
-      mayDependOn: []
-
-    ecs:
-      description: Minimal entity-component-system engine
-      in: internal/ecs/**
-      mayDependOn: []
+      components:
+        ecs:
+          description: Minimal entity-component-system engine
+          in: internal/ecs/**
+          mayDependOn: []
 
     js:
       description: JavaScript/TypeScript language backend
