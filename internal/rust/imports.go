@@ -32,48 +32,16 @@ func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResul
 
 	for _, stmt := range content.Statements {
 		if stmt.Use != nil {
-			for _, use := range stmt.Use.Flatten() {
-				id, err := resolve(use.PathSlices, file.AbsPath, use.InlineMods...)
-				if err != nil {
-					errors = append(errors, fmt.Errorf("error resolving use statement for name %s: %w", use.Name.Original, err))
-					continue
-				} else if id == "" {
-					continue
-				}
-
-				if use.All {
-					imports = append(imports, language.ImportEntry{
-						All:     use.All,
-						AbsPath: id,
-					})
-				} else {
-					imports = append(imports, language.ImportEntry{
-						Symbols: []string{string(use.Name.Original)},
-						AbsPath: id,
-					})
-				}
-			}
+			useImports, useErrs := parseUseImports(stmt.Use, file.AbsPath)
+			imports = append(imports, useImports...)
+			errors = append(errors, useErrs...)
 		} else if stmt.Mod != nil && !stmt.Mod.Local {
-			names := []string{string(stmt.Mod.Name)}
-
-			modName := strings.TrimSuffix(filepath.Base(file.AbsPath), ".rs")
-			isCrateRoot := modName == "lib" || modName == "main"
-			if node := loadCurrentMod(); node != nil {
-				modName = node.Name
-				isCrateRoot = node.Parent == nil
-			}
-
-			modPath, searchDir := resolveExternalModPath(file.AbsPath, modName, isCrateRoot, stmt.Mod)
-			if modPath == "" {
-				errors = append(errors, fmt.Errorf("could not find mod %s while looking in dir %s", stmt.Mod.Name, searchDir))
+			entry, err := parseExternalModImport(file.AbsPath, stmt.Mod, loadCurrentMod)
+			if err != nil {
+				errors = append(errors, err)
 				continue
 			}
-
-			imports = append(imports, language.ImportEntry{
-				All:     true,
-				Symbols: names,
-				AbsPath: modPath,
-			})
+			imports = append(imports, entry)
 		}
 	}
 
@@ -81,4 +49,43 @@ func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResul
 		Imports: imports,
 		Errors:  errors,
 	}, nil
+}
+
+func parseUseImports(u *rust_grammar.Use, filePath string) ([]language.ImportEntry, []error) {
+	var imports []language.ImportEntry
+	var errs []error
+	for _, use := range u.Flatten() {
+		id, isModule, err := resolveUse(use, filePath)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("error resolving use statement for name %s: %w", use.Name.Original, err))
+			continue
+		} else if id == "" {
+			continue
+		}
+
+		switch {
+		case use.All:
+			imports = append(imports, language.AllImport(id))
+		case isModule:
+			imports = append(imports, language.EmptyImport(id))
+		default:
+			imports = append(imports, language.SymbolsImport([]string{string(use.Name.Original)}, id))
+		}
+	}
+	return imports, errs
+}
+
+func parseExternalModImport(filePath string, mod *rust_grammar.Mod, loadCurrentMod func() *ModTree) (language.ImportEntry, error) {
+	modName := strings.TrimSuffix(filepath.Base(filePath), ".rs")
+	isCrateRoot := modName == "lib" || modName == "main"
+	if node := loadCurrentMod(); node != nil {
+		modName = node.Name
+		isCrateRoot = node.Parent == nil
+	}
+
+	modPath, searchDir := resolveExternalModPath(filePath, modName, isCrateRoot, mod)
+	if modPath == "" {
+		return language.ImportEntry{}, fmt.Errorf("could not find mod %s while looking in dir %s", mod.Name, searchDir)
+	}
+	return language.EmptyImport(modPath), nil
 }

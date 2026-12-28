@@ -268,6 +268,32 @@ func TestParser_Deps(t *testing.T) {
 				"3",
 			},
 		},
+		{
+			Name: "Unexported symbol falls back to imported file",
+			Path: "1",
+			Imports: map[string]*ImportsResult{
+				"1": {
+					Imports: []ImportEntry{
+						{Symbols: []string{"privateHelper"}, AbsPath: "2"},
+					},
+				},
+			},
+			Exports: map[string]*ExportsResult{
+				"1": {},
+				"2": {
+					Exports: []ExportEntry{{
+						Symbols: []ExportSymbol{{Original: "PublicOnly"}},
+						AbsPath: "2",
+					}},
+				},
+			},
+			ExpectedUnwrapped: []string{
+				"2",
+			},
+			ExpectedWrapped: []string{
+				"2",
+			},
+		},
 	}
 
 	for _, tt := range tests {

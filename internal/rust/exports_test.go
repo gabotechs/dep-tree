@@ -30,7 +30,7 @@ func TestLanguage_ParseExports(t *testing.T) {
 				},
 				{
 					Symbols: []language.ExportSymbol{{Original: "div"}},
-					AbsPath: filepath.Join(absTestFolder, "src", "div", "mod.rs"),
+					AbsPath: filepath.Join(absTestFolder, "src", "div", "div.rs"),
 				},
 				{
 					Symbols: []language.ExportSymbol{{Original: "avg"}},
@@ -38,7 +38,7 @@ func TestLanguage_ParseExports(t *testing.T) {
 				},
 				{
 					Symbols: []language.ExportSymbol{{Original: "sum"}},
-					AbsPath: filepath.Join(absTestFolder, "src", "lib.rs"),
+					AbsPath: filepath.Join(absTestFolder, "src", "sum.rs"),
 				},
 				{
 					All:     true,
