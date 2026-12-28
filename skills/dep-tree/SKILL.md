@@ -68,9 +68,11 @@ dep-tree explain 'src/**/*.ts' 'src/orders/**/*.ts' --overlap-right
 
 ## Formal specification (`.dep-tree.yml` / `.dep-tree.yaml`)
 
-`dep-tree` enforces a **strict, closed-world** component model and rejects unknown YAML fields.
+`dep-tree` enforces a **strict, closed-world** component model and rejects unknown YAML fields. Include the `# yaml-language-server: $schema=...` header (or an optional top-level `$schema` key) for IDE validation and autocompletion.
 
 ```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/gabotechs/dep-tree/main/docs/schema.v1.json
+
 # Optional: ordered .gitignore-style globs controlling which files dep-tree sees.
 # Omit to include all files. Leading `!` excludes earlier matches (last match wins).
 # If the first pattern starts with `!`, matching starts from all files included.

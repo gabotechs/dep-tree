@@ -27,6 +27,7 @@ type Config struct {
 	Path          string
 	FilePath      string
 	Source        string
+	Schema        string        `yaml:"$schema"`
 	Files         []string      `yaml:"files"`
 	UnwrapExports bool          `yaml:"unwrapExports"`
 	Check         check.Config  `yaml:"check"`
