@@ -1,6 +1,8 @@
 ---
 name: benchmarking
 description: Run, compare, and write Go benchmarks in dep-tree. Use when measuring performance, qualifying optimizations, or adding new benchmarks.
+metadata:
+  internal: true
 ---
 
 # Benchmarking dep-tree
