@@ -16,7 +16,15 @@ Because `dep-tree` enforces a closed-world model (every reachable file must belo
 
 ## 2. Install or reference the bundled agent skill
 
-This repository ships with a dedicated agent skill at [`skills/dep-tree/SKILL.md`](../skills/dep-tree/SKILL.md). It teaches coding agents how to:
+This repository ships with a dedicated agent skill at [`skills/dep-tree/SKILL.md`](../skills/dep-tree/SKILL.md). Install it into Claude Code, Cursor, Codex, and other compatible agents with one command:
+
+```shell
+npx skills add gabotechs/dep-tree
+# or install globally across all your repositories:
+npx skills add gabotechs/dep-tree --global
+```
+
+The skill teaches coding agents how to:
 
 - Read `.dep-tree.yml` before editing to understand component boundaries.
 - Place new files in the right component and only add allowed imports.

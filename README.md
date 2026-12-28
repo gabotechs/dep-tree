@@ -112,6 +112,18 @@ dep-tree init    # generate a starter .dep-tree.yml
 dep-tree check   # assert your architecture locally or in CI
 ```
 
+Try the 3D visualizer on any repo in 5 seconds with zero install:
+
+```shell
+npx @dep-tree/cli entropy src/index.ts
+```
+
+Using **Claude Code, Cursor, Codex**, or another coding agent? Install the bundled skill so agents read `.dep-tree.yml` and self-correct with `dep-tree check`:
+
+```shell
+npx skills add gabotechs/dep-tree
+```
+
 See `dep-tree`'s own specs for real-world examples: [`.dep-tree.yml`](./.dep-tree.yml) (Go) and [`web/.dep-tree.yml`](./web/.dep-tree.yml) (TypeScript).
 
 ## Inspect & Visualize
