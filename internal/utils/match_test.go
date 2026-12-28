@@ -58,29 +58,54 @@ func TestValidateGlobstar(t *testing.T) {
 
 func TestGlobstarMatchOrdered(t *testing.T) {
 	a := require.New(t)
-	patterns := []string{
-		"foo/**",
-		"!foo/not-needed/*.ts",
-		"foo/not-needed/keep.ts",
-		"bar/**",
-	}
 
-	tests := []struct {
-		Path     string
-		Expected bool
-	}{
-		{"foo/a.ts", true},
-		{"foo/not-needed/drop.ts", false},
-		{"foo/not-needed/keep.ts", true},
-		{"bar/b.ts", true},
-		{"baz/c.ts", false},
-	}
+	ok, err := GlobstarMatchOrdered(nil, "foo/a.ts")
+	a.NoError(err)
+	a.False(ok)
 
-	for _, tt := range tests {
-		ok, err := GlobstarMatchOrdered(patterns, tt.Path)
-		a.NoError(err)
-		a.Equal(tt.Expected, ok, tt.Path)
-	}
+	t.Run("positive first with negation and re-inclusion", func(t *testing.T) {
+		patterns := []string{
+			"foo/**",
+			"!foo/not-needed/*.ts",
+			"foo/not-needed/keep.ts",
+			"bar/**",
+		}
+		tests := []struct {
+			Path     string
+			Expected bool
+		}{
+			{"foo/a.ts", true},
+			{"foo/not-needed/drop.ts", false},
+			{"foo/not-needed/keep.ts", true},
+			{"bar/b.ts", true},
+			{"baz/c.ts", false},
+		}
+		for _, tt := range tests {
+			matched, err := GlobstarMatchOrdered(patterns, tt.Path)
+			a.NoError(err)
+			a.Equal(tt.Expected, matched, tt.Path)
+		}
+	})
+
+	t.Run("negation first includes everything else", func(t *testing.T) {
+		patterns := []string{
+			"!foo/**",
+			"foo/keep.ts",
+		}
+		tests := []struct {
+			Path     string
+			Expected bool
+		}{
+			{"bar/a.ts", true},
+			{"foo/drop.ts", false},
+			{"foo/keep.ts", true},
+		}
+		for _, tt := range tests {
+			matched, err := GlobstarMatchOrdered(patterns, tt.Path)
+			a.NoError(err)
+			a.Equal(tt.Expected, matched, tt.Path)
+		}
+	})
 
 	a.True(ValidateOrderedGlobstar("!foo/not-needed/*.ts"))
 	a.False(ValidateOrderedGlobstar("!"))

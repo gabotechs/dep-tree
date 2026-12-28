@@ -2,19 +2,12 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
-    "exclude": {
+    "files": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "Files that should be completely ignored by dep-tree, typically large files or auto-generated code."
-    },
-    "only": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "description": "The only files to be included by dep-tree. Files not matching these patterns will be ignored."
+      "description": "Ordered glob patterns controlling which files dep-tree includes. Prefix with '!' to exclude earlier matches (like .gitignore). If omitted, all files are included."
     },
     "unwrapExports": {
       "type": "boolean",

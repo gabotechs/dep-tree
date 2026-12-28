@@ -1,0 +1,6 @@
+files:
+  - 'src/**'
+  - '!**/foo.js'
+  - '!*/foo.js'
+  - 'foo/**/foo.js'
+  - '!/**/*.js'

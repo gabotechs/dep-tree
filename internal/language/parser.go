@@ -9,8 +9,7 @@ import (
 type Parser struct {
 	Lang               Language
 	UnwrapProxyExports bool
-	Exclude            []string
-	Include            []string
+	Files              []string
 	// cache
 	FileCache    map[string]*FileInfo
 	ImportsCache map[string]*ImportsResult
@@ -21,7 +20,6 @@ func NewParser(lang Language) *Parser {
 	return &Parser{
 		Lang:               lang,
 		UnwrapProxyExports: false,
-		Exclude:            nil,
 		FileCache:          make(map[string]*FileInfo),
 		ImportsCache:       make(map[string]*ImportsResult),
 		ExportsCache:       make(map[string]*ExportEntries),
@@ -31,21 +29,11 @@ func NewParser(lang Language) *Parser {
 var _ graph.NodeParser[*FileInfo] = &Parser{}
 
 func (p *Parser) shouldExclude(path string) bool {
-	for _, exclusion := range p.Exclude {
-		if ok, _ := utils.GlobstarMatch(exclusion, path); ok {
-			return true
-		}
-	}
-	if len(p.Include) > 0 {
-		for _, inclusion := range p.Include {
-			if ok, _ := utils.GlobstarMatch(inclusion, path); ok {
-				return false
-			}
-		}
-		return true
-	} else {
+	if len(p.Files) == 0 {
 		return false
 	}
+	matched, _ := utils.GlobstarMatchOrdered(p.Files, path)
+	return !matched
 }
 
 func (p *Parser) Node(id string) (*graph.Node[*FileInfo], error) {

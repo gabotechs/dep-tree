@@ -70,8 +70,7 @@ $ dep-tree check`,
 	root.PersistentFlags().BoolVar(&cliCfg.Js.TsConfigPaths, "js-tsconfig-paths", true, "follow the tsconfig.json paths while resolving imports.")
 	root.PersistentFlags().BoolVar(&cliCfg.Js.Workspaces, "js-workspaces", true, "take the workspaces attribute in the root package.json into account for resolving paths.")
 	root.PersistentFlags().BoolVar(&cliCfg.Python.ExcludeConditionalImports, "python-exclude-conditional-imports", false, "exclude imports wrapped inside if or try statements. (default false)")
-	root.PersistentFlags().StringArrayVar(&cliCfg.Only, "only", nil, "Files that do not match this glob pattern will be ignored. You can provide an arbitrary number of --only flags.")
-	root.PersistentFlags().StringArrayVar(&cliCfg.Exclude, "exclude", nil, "Files that match this glob pattern will be ignored. You can provide an arbitrary number of --exclude flags.")
+	root.PersistentFlags().StringArrayVar(&cliCfg.Files, "files", nil, "Ordered glob patterns filtering which files are included. Prefix with '!' to exclude earlier matches (like .gitignore). May be provided multiple times.")
 
 	cfgF := func(targetFiles ...string) (*config.Config, error) {
 		fileCfg, err := config.ParseConfig(fileConfigPath, commonParentDir(targetFiles))
@@ -100,9 +99,8 @@ $ dep-tree check`,
 		fileCfg.Python.IgnoreFromImportsAsExports = true
 		fileCfg.Python.IgnoreDirectoryImports = true
 
-		// merge the exclusions and inclusions from the CLI and from the config.
-		fileCfg.Exclude = append(fileCfg.Exclude, cliCfg.Exclude...)
-		fileCfg.Only = append(fileCfg.Only, cliCfg.Only...)
+		// merge file filters from the config and the CLI (CLI patterns are evaluated after config patterns).
+		fileCfg.Files = append(fileCfg.Files, cliCfg.Files...)
 
 		return fileCfg, fileCfg.ValidatePatterns()
 	}
@@ -239,8 +237,7 @@ func filesFromArgs(args []string, baseDir string) ([]string, error) {
 
 func applyConfigToParser(parser *language.Parser, cfg *config.Config) {
 	parser.UnwrapProxyExports = cfg.UnwrapExports
-	parser.Exclude = cfg.Exclude
-	parser.Include = cfg.Only
+	parser.Files = cfg.Files
 }
 
 func commonParentDir(files []string) string {

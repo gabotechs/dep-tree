@@ -10,58 +10,68 @@ func TestParser_shouldExclude(t *testing.T) {
 	tests := []struct {
 		Name     string
 		Paths    []string
-		Exclude  []string
-		Include  []string
+		Files    []string
 		Expected []string
 	}{
 		{
+			Name:     "empty files includes everything",
+			Paths:    []string{"/foo/bar.ts", "/foo/baz.ts"},
+			Expected: []string{"/foo/bar.ts", "/foo/baz.ts"},
+		},
+		{
 			Name:     "simple exclude",
 			Paths:    []string{"/foo/bar.ts", "/foo/baz.ts"},
-			Exclude:  []string{"/foo/bar.ts"},
+			Files:    []string{"!/foo/bar.ts"},
 			Expected: []string{"/foo/baz.ts"},
 		},
 		{
 			Name:     "simple include",
 			Paths:    []string{"/foo/bar.ts", "/foo/baz.ts"},
-			Include:  []string{"/foo/bar.ts"},
+			Files:    []string{"/foo/bar.ts"},
 			Expected: []string{"/foo/bar.ts"},
 		},
 		{
-			Name:     "globstar",
+			Name:     "globstar exclude",
 			Paths:    []string{"/foo/bar.ts", "/foo/baz.ts"},
-			Exclude:  []string{"/foo/*.ts"},
+			Files:    []string{"!/foo/*.ts"},
 			Expected: nil,
 		},
 		{
 			Name:     "globstar include",
 			Paths:    []string{"/foo/bar.ts", "/foo/baz.ts"},
-			Include:  []string{"/foo/*.ts"},
+			Files:    []string{"/foo/*.ts"},
 			Expected: []string{"/foo/bar.ts", "/foo/baz.ts"},
 		},
 		{
-			Name:     "globstar 2",
+			Name:     "globstar nested exclude",
 			Paths:    []string{"/foo/1/2/3/4/bar.ts", "/foo/baz.ts"},
-			Exclude:  []string{"/foo/**/*.ts"},
+			Files:    []string{"!/foo/**/*.ts"},
 			Expected: nil,
 		},
 		{
-			Name:     "globstar 3",
+			Name:     "unanchored relative exclude does not match absolute path",
 			Paths:    []string{"/foo/1/2/3/4/bar.ts", "/foo/baz.ts"},
-			Exclude:  []string{"2/**/*.ts"},
+			Files:    []string{"!2/**/*.ts"},
 			Expected: []string{"/foo/1/2/3/4/bar.ts", "/foo/baz.ts"},
 		},
 		{
-			Name:     "globstar 4",
-			Paths:    []string{"/foo/1/2/3/4/bar.ts", "/foo/baz.ts"},
-			Exclude:  []string{"*/2/**/*.ts"},
-			Expected: []string{"/foo/1/2/3/4/bar.ts", "/foo/baz.ts"},
+			Name:     "ordered include exclude and re-include",
+			Paths:    []string{"/foo/a.ts", "/foo/gen/drop.ts", "/foo/gen/keep.ts", "/bar/b.ts"},
+			Files:    []string{"/foo/**", "!/foo/gen/**", "/foo/gen/keep.ts"},
+			Expected: []string{"/foo/a.ts", "/foo/gen/keep.ts"},
+		},
+		{
+			Name:     "ordered exclude and re-include",
+			Paths:    []string{"/foo/gen/drop.ts", "/foo/gen/keep.ts", "/bar/b.ts"},
+			Files:    []string{"!/foo/gen/**", "/foo/gen/keep.ts"},
+			Expected: []string{"/foo/gen/keep.ts", "/bar/b.ts"},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.Name, func(t *testing.T) {
 			a := require.New(t)
-			parser := Parser{Exclude: tt.Exclude, Include: tt.Include}
+			parser := Parser{Files: tt.Files}
 			var result []string
 			for _, path := range tt.Paths {
 				if !parser.shouldExclude(path) {
