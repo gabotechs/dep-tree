@@ -33,7 +33,7 @@ func NewRoot(args []string) *cobra.Command {
 
 	root := &cobra.Command{
 		Use:               "dep-tree",
-		Version:           "v0.28.0",
+		Version:           "v0.29.0",
 		Short:             "Formally specify your project's architecture, assert it deterministically, and visualize it in 3D",
 		SilenceUsage:      true,
 		Args:              cobra.ArbitraryArgs,
