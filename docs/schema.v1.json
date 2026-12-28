@@ -1,7 +1,12 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/gabotechs/dep-tree/main/docs/schema.v1.json",
   "type": "object",
   "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Path or URL to the dep-tree JSON schema for editor validation and autocompletion."
+    },
     "files": {
       "type": "array",
       "items": {

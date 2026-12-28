@@ -1,3 +1,5 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/gabotechs/dep-tree/main/docs/schema.v1.json
+
 # Ordered glob patterns controlling which files dep-tree includes. Patterns are
 # evaluated in order and a leading `!` excludes earlier matches (like .gitignore).
 # If the list starts with `!`, all other files are included by default; omit

@@ -94,6 +94,17 @@ func TestSampleConfig(t *testing.T) {
 	a.NoError(cfg.ValidatePatterns())
 }
 
+func TestParseConfig_SchemaKey(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), ".dep-tree.yml")
+	content := "$schema: https://raw.githubusercontent.com/gabotechs/dep-tree/main/docs/schema.v1.json\nfiles:\n  - 'src/**'\n"
+	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
+
+	cfg, err := ParseConfig(cfgPath, "")
+	require.NoError(t, err)
+	require.NoError(t, cfg.ValidatePatterns())
+	require.Equal(t, "https://raw.githubusercontent.com/gabotechs/dep-tree/main/docs/schema.v1.json", cfg.Schema)
+}
+
 func TestConfig_ValidatePatterns(t *testing.T) {
 	tests := []struct {
 		Name     string

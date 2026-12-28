@@ -299,7 +299,7 @@ check:
 
 ### Example configuration file
 
-A `schema.json` file is provided in https://github.com/gabotechs/dep-tree/blob/main/schema.json which can be
+A `docs/schema.v1.json` file is provided in https://github.com/gabotechs/dep-tree/blob/main/docs/schema.v1.json which can be
 used in IDEs for providing autocompletion on `.dep-tree.yml` files.
 
 Dep Tree by default will read the configuration file in `.dep-tree.yml`, which is expected to be a file
