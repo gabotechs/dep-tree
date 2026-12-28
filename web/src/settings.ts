@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: GraphSettings = {
   showLabels: true,
   bloomStrength: 0.85,
   bloomRadius: 0.45,
-  bloomThreshold: 0.12,
+  bloomThreshold: 0.5,
   nodeResolution: 16,
   linkWidth: 0.5,
   linkHighlightWidth: 2,
