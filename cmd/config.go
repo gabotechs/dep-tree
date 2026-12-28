@@ -13,7 +13,7 @@ import (
 func ConfigCmd(_ func(targetFiles ...string) (*config.Config, error)) *cobra.Command {
 	return &cobra.Command{
 		Use:     "config",
-		Short:   "Generates a sample config in case that there's not already one present",
+		Short:   "Generates a starter .dep-tree.yml formal architecture spec if one does not already exist",
 		Args:    cobra.ExactArgs(0),
 		Aliases: []string{"init"},
 		RunE: func(cmd *cobra.Command, args []string) error {

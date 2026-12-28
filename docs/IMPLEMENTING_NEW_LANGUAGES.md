@@ -223,6 +223,7 @@ might not be accurate:
 		js     int
 		python int
 		rust   int
+		golang int
 		+ dummy  int // <- add this
 	}{}
 ```
