@@ -87,33 +87,8 @@ func (p *Parser) Deps(n *graph.Node[*FileInfo]) ([]*graph.Node[*FileInfo], error
 	// a different file, we want that file. Ex: foo.ts -> utils/index.ts -> utils/sum.ts. If unwrapProxyExports is
 	// set to true, we must trace those exports back.
 	for _, importEntry := range imports.Imports {
-		if !p.UnwrapProxyExports {
-			resolvedImports.Set(importEntry.AbsPath, true)
-			continue
-		}
-
-		// NOTE: at this point p.unwrapProxyExports is always true.
-		exports, err = p.parseExports(importEntry.AbsPath, p.UnwrapProxyExports, nil)
-		if err != nil {
+		if err := p.resolveImportEntry(n, importEntry, resolvedImports); err != nil {
 			return nil, err
-		}
-		n.AddErrors(exports.Errors...)
-		if importEntry.All {
-			// If all imported, then dump every path in the resolved imports.
-			for el := exports.Symbols.Front(); el != nil; el = el.Next() {
-				resolvedImports.Set(el.Value, true)
-			}
-		} else if len(importEntry.Symbols) == 0 {
-			resolvedImports.Set(importEntry.AbsPath, true)
-		} else {
-			for _, name := range importEntry.Symbols {
-				if exportPath, ok := exports.Symbols.Get(name); ok {
-					resolvedImports.Set(exportPath, true)
-				} else {
-					// TODO: this is not retro-compatible, do it in a different PR.
-					// n.AddErrors(fmt.Errorf("name %s is imported by %s but not exported by %s", name, n.Id, importEntry.Id)).
-				}
-			}
 		}
 	}
 
@@ -127,4 +102,39 @@ func (p *Parser) Deps(n *graph.Node[*FileInfo]) ([]*graph.Node[*FileInfo], error
 		}
 	}
 	return deps, nil
+}
+
+func (p *Parser) resolveImportEntry(
+	n *graph.Node[*FileInfo],
+	importEntry ImportEntry,
+	resolvedImports *orderedmap.OrderedMap[string, bool],
+) error {
+	if !p.UnwrapProxyExports || (!importEntry.All && len(importEntry.Symbols) == 0) {
+		resolvedImports.Set(importEntry.AbsPath, true)
+		return nil
+	}
+
+	exports, err := p.parseExports(importEntry.AbsPath, p.UnwrapProxyExports, nil)
+	if err != nil {
+		return err
+	}
+	n.AddErrors(exports.Errors...)
+	if importEntry.All {
+		if exports.Symbols.Len() == 0 {
+			resolvedImports.Set(importEntry.AbsPath, true)
+			return nil
+		}
+		for el := exports.Symbols.Front(); el != nil; el = el.Next() {
+			resolvedImports.Set(el.Value, true)
+		}
+		return nil
+	}
+	for _, name := range importEntry.Symbols {
+		if exportPath, ok := exports.Symbols.Get(name); ok {
+			resolvedImports.Set(exportPath, true)
+		} else {
+			resolvedImports.Set(importEntry.AbsPath, true)
+		}
+	}
+	return nil
 }

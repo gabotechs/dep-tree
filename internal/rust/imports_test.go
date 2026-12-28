@@ -21,47 +21,21 @@ func TestLanguage_ParseImports(t *testing.T) {
 		{
 			Name: "lib.rs",
 			Expected: []language.ImportEntry{
-				{
-					All:     true,
-					Symbols: []string{"sum"},
-					AbsPath: filepath.Join(absTestFolder, "src", "sum.rs"),
-				},
-				{
-					All:     true,
-					Symbols: []string{"div"},
-					AbsPath: filepath.Join(absTestFolder, "src", "div", "mod.rs"),
-				},
-				{
-					All:     true,
-					Symbols: []string{"avg"},
-					AbsPath: filepath.Join(absTestFolder, "src", "avg.rs"),
-				},
-				{
-					All:     true,
-					Symbols: []string{"abs"},
-					AbsPath: filepath.Join(absTestFolder, "src", "abs.rs"),
-				},
-				{
-					All:     true,
-					Symbols: []string{"avg_2"},
-					AbsPath: filepath.Join(absTestFolder, "src", "avg_2.rs"),
-				},
+				language.EmptyImport(filepath.Join(absTestFolder, "src", "sum.rs")),
+				language.EmptyImport(filepath.Join(absTestFolder, "src", "div", "mod.rs")),
+				language.EmptyImport(filepath.Join(absTestFolder, "src", "avg.rs")),
+				language.EmptyImport(filepath.Join(absTestFolder, "src", "abs.rs")),
+				language.EmptyImport(filepath.Join(absTestFolder, "src", "avg_2.rs")),
 				{
 					Symbols: []string{"abs"},
 					AbsPath: filepath.Join(absTestFolder, "src", "abs", "abs.rs"),
 				},
-				{
-					Symbols: []string{"div"},
-					AbsPath: filepath.Join(absTestFolder, "src", "div", "mod.rs"),
-				},
+				language.EmptyImport(filepath.Join(absTestFolder, "src", "div", "div.rs")),
 				{
 					Symbols: []string{"avg"},
 					AbsPath: filepath.Join(absTestFolder, "src", "avg_2.rs"),
 				},
-				{
-					Symbols: []string{"sum"},
-					AbsPath: filepath.Join(absTestFolder, "src", "lib.rs"),
-				},
+				language.EmptyImport(filepath.Join(absTestFolder, "src", "sum.rs")),
 				{
 					All:     true,
 					AbsPath: filepath.Join(absTestFolder, "src", "sum.rs"),
@@ -166,7 +140,7 @@ use my_unix::poll;
 		require.NoError(t, err)
 		require.Empty(t, res.Errors)
 		require.Equal(t, []language.ImportEntry{
-			{All: true, Symbols: []string{"cli"}, AbsPath: filepath.Join(root, "crates", "app", "src", "cli.rs")},
+			language.EmptyImport(filepath.Join(root, "crates", "app", "src", "cli.rs")),
 			{Symbols: []string{"Args"}, AbsPath: filepath.Join(root, "crates", "app", "src", "cli.rs")},
 			{Symbols: []string{"lib_entry"}, AbsPath: filepath.Join(root, "crates", "app", "src", "lib.rs")},
 			{Symbols: []string{"run"}, AbsPath: filepath.Join(root, "crates", "my-core", "src", "engine.rs")},
@@ -219,8 +193,8 @@ mod tests {
 		require.NoError(t, err)
 		require.Empty(t, libRes.Errors)
 		require.Equal(t, []language.ImportEntry{
-			{All: true, Symbols: []string{"foo"}, AbsPath: filepath.Join(root, "src", "foo.rs")},
-			{All: true, Symbols: []string{"imp"}, AbsPath: filepath.Join(root, "src", "custom_imp.rs")},
+			language.EmptyImport(filepath.Join(root, "src", "foo.rs")),
+			language.EmptyImport(filepath.Join(root, "src", "custom_imp.rs")),
 			{All: true, AbsPath: filepath.Join(root, "src", "lib.rs")},
 		}, libRes.Imports)
 
@@ -231,7 +205,7 @@ mod tests {
 		require.NoError(t, err)
 		require.Empty(t, fooRes.Errors)
 		require.Equal(t, []language.ImportEntry{
-			{All: true, Symbols: []string{"bar"}, AbsPath: filepath.Join(root, "src", "foo", "bar.rs")},
+			language.EmptyImport(filepath.Join(root, "src", "foo", "bar.rs")),
 			{Symbols: []string{"platform"}, AbsPath: filepath.Join(root, "src", "custom_imp.rs")},
 			{All: true, AbsPath: filepath.Join(root, "src", "foo.rs")},
 			{Symbols: []string{"Kind"}, AbsPath: filepath.Join(root, "src", "foo.rs")},
@@ -246,5 +220,135 @@ mod tests {
 		require.Equal(t, []language.ImportEntry{
 			{Symbols: []string{"A"}, AbsPath: filepath.Join(root, "src", "foo.rs")},
 		}, barRes.Imports)
+	})
+}
+
+func TestModuleUseAndUniformPaths(t *testing.T) {
+	t.Run("use importing a module resolves directly to the module file", func(t *testing.T) {
+		root := t.TempDir()
+		writeRustFiles(t, root, map[string]string{
+			"Cargo.toml": `[package]
+name = "demo"
+`,
+			"src/lib.rs": `mod route;
+pub mod filters;
+pub mod reply;
+`,
+			"src/route.rs": `pub struct Route;
+`,
+			"src/filters/mod.rs": `pub mod header;
+pub mod cookie;
+pub mod reply;
+`,
+			"src/filters/header.rs": `pub fn header() {}
+`,
+			"src/filters/cookie.rs": `use super::header;
+use crate::route;
+use crate::route::{self, Route};
+use serde::Serialize;
+use http;
+`,
+			"src/filters/reply.rs": `pub fn with_header() {}
+`,
+			"src/reply.rs": `pub use crate::filters::reply as with;
+`,
+		})
+
+		lang := &Language{}
+
+		cookieFi, err := lang.ParseFile(filepath.Join(root, "src", "filters", "cookie.rs"))
+		require.NoError(t, err)
+		cookieRes, err := lang.ParseImports(cookieFi)
+		require.NoError(t, err)
+		require.Empty(t, cookieRes.Errors)
+		require.Equal(t, []language.ImportEntry{
+			language.EmptyImport(filepath.Join(root, "src", "filters", "header.rs")),
+			language.EmptyImport(filepath.Join(root, "src", "route.rs")),
+			language.EmptyImport(filepath.Join(root, "src", "route.rs")),
+			language.SymbolsImport([]string{"Route"}, filepath.Join(root, "src", "route.rs")),
+			language.SymbolsImport([]string{"http"}, filepath.Join(root, "src", "filters", "cookie.rs")),
+		}, cookieRes.Imports)
+
+		replyFi, err := lang.ParseFile(filepath.Join(root, "src", "reply.rs"))
+		require.NoError(t, err)
+		replyImports, err := lang.ParseImports(replyFi)
+		require.NoError(t, err)
+		require.Empty(t, replyImports.Errors)
+		require.Equal(t, []language.ImportEntry{
+			language.EmptyImport(filepath.Join(root, "src", "filters", "reply.rs")),
+		}, replyImports.Imports)
+
+		replyExports, err := lang.ParseExports(replyFi)
+		require.NoError(t, err)
+		require.Empty(t, replyExports.Errors)
+		require.Equal(t, []language.ExportEntry{
+			{
+				Symbols: []language.ExportSymbol{{Original: "reply", Alias: "with"}},
+				AbsPath: filepath.Join(root, "src", "filters", "reply.rs"),
+			},
+		}, replyExports.Exports)
+	})
+
+	t.Run("bare child module paths without self prefix and unwrap-exports safety", func(t *testing.T) {
+		root := t.TempDir()
+		writeRustFiles(t, root, map[string]string{
+			"Cargo.toml": `[package]
+name = "demo"
+`,
+			"src/lib.rs": `mod impl_only;
+mod reexport_only;
+pub mod sub;
+`,
+			"src/impl_only.rs": `impl std::fmt::Display for super::sub::Foo {
+	fn fmt(&self, _f: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) }
+}
+`,
+			"src/reexport_only.rs": `pub use crate::sub::Foo;
+`,
+			"src/sub/mod.rs": `mod a;
+mod b;
+pub use a::Foo;
+fn private_helper() {}
+`,
+			"src/sub/a.rs": `pub struct Foo;
+`,
+			"src/sub/b.rs": `use super::Foo;
+use super::private_helper;
+`,
+		})
+
+		lang := &Language{}
+		parser := language.NewParser(lang)
+		parser.UnwrapProxyExports = true
+
+		// lib.rs keeps impl_only.rs and reexport_only.rs under --unwrap-exports.
+		libNode, err := parser.Node(filepath.Join(root, "src", "lib.rs"))
+		require.NoError(t, err)
+		libDeps, err := parser.Deps(libNode)
+		require.NoError(t, err)
+		libDepPaths := make([]string, len(libDeps))
+		for i, d := range libDeps {
+			libDepPaths[i] = d.Id
+		}
+		require.Equal(t, []string{
+			filepath.Join(root, "src", "impl_only.rs"),
+			filepath.Join(root, "src", "reexport_only.rs"),
+			filepath.Join(root, "src", "sub", "mod.rs"),
+		}, libDepPaths)
+
+		// sub/b.rs unwraps `use super::Foo` (via bare `pub use a::Foo`) to sub/a.rs,
+		// and keeps `use super::private_helper` pointing to sub/mod.rs.
+		bNode, err := parser.Node(filepath.Join(root, "src", "sub", "b.rs"))
+		require.NoError(t, err)
+		bDeps, err := parser.Deps(bNode)
+		require.NoError(t, err)
+		bDepPaths := make([]string, len(bDeps))
+		for i, d := range bDeps {
+			bDepPaths[i] = d.Id
+		}
+		require.Equal(t, []string{
+			filepath.Join(root, "src", "sub", "a.rs"),
+			filepath.Join(root, "src", "sub", "mod.rs"),
+		}, bDepPaths)
 	})
 }

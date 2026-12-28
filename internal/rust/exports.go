@@ -16,7 +16,7 @@ func (l *Language) ParseExports(file *language.FileInfo) (*language.ExportsResul
 		switch {
 		case stmt.Use != nil && stmt.Use.Pub:
 			for _, use := range stmt.Use.Flatten() {
-				path, err := resolve(use.PathSlices, file.AbsPath, use.InlineMods...)
+				path, _, err := resolveUse(use, file.AbsPath)
 				if err != nil {
 					errors = append(errors, fmt.Errorf("error resolving use statement for name %s: %w", use.Name.Original, err))
 					continue
@@ -30,8 +30,15 @@ func (l *Language) ParseExports(file *language.FileInfo) (*language.ExportsResul
 						AbsPath: path,
 					})
 				} else {
+					original := string(use.Name.Original)
+					if original == self {
+						if len(use.PathSlices) == 0 {
+							continue
+						}
+						original = use.PathSlices[len(use.PathSlices)-1]
+					}
 					exports = append(exports, language.ExportEntry{
-						Symbols: []language.ExportSymbol{{Original: string(use.Name.Original), Alias: string(use.Name.Alias)}},
+						Symbols: []language.ExportSymbol{{Original: original, Alias: string(use.Name.Alias)}},
 						AbsPath: path,
 					})
 				}
