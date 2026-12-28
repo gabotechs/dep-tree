@@ -42,11 +42,18 @@ func CheckCmd(cfgF func(targetFiles ...string) (*config.Config, error)) *cobra.C
 			parser := language.NewParser(lang)
 			applyConfigToParser(parser, cfg)
 
-			return check.Check[*language.FileInfo](
+			warnings, err := check.Check[*language.FileInfo](
 				parser,
 				&cfg.Check,
 				graph.NewStdErrCallbacks[*language.FileInfo](relPathDisplay),
 			)
+			if len(warnings) > 0 {
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Warnings:")
+				for _, w := range warnings {
+					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), w)
+				}
+			}
+			return err
 		},
 	}
 }

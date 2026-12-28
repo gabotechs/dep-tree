@@ -4,191 +4,132 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/gabotechs/dep-tree/internal/utils"
 )
 
 type Config struct {
 	Path                      string
-	Entrypoints               []string                    `yaml:"entrypoints"`
-	AllowCircularDependencies bool                        `yaml:"allowCircularDependencies"`
-	Aliases                   map[string][]string         `yaml:"aliases"`
-	WhiteList                 map[string]WhiteListEntries `yaml:"allow"`
-	BlackList                 map[string][]BlackListEntry `yaml:"deny"`
+	Entrypoints               []string             `yaml:"entrypoints"`
+	AllowCircularDependencies bool                 `yaml:"allowCircularDependencies"`
+	Components                map[string]Component `yaml:"components"`
 }
 
-func (c *Config) Init(path string) error {
+func (c *Config) Init(path string) {
 	c.Path = path
-	return c.expandAliases()
 }
 
-func (c *Config) resolveAlias(name string, stack []string, cache map[string][]string) ([]string, error) {
-	if expanded, ok := cache[name]; ok {
-		return expanded, nil
-	}
-	if idx := slices.Index(stack, name); idx != -1 {
-		cycle := append(slices.Clone(stack[idx:]), name)
-		return nil, fmt.Errorf("circular alias reference: %s", strings.Join(cycle, " -> "))
-	}
+type StringList []string
 
-	targets := c.Aliases[name]
-	stack = append(stack, name)
-	seen := make(map[string]struct{}, len(targets))
-	result := make([]string, 0, len(targets))
-	for _, target := range targets {
-		var expanded []string
-		if _, isAlias := c.Aliases[target]; isAlias {
-			var err error
-			expanded, err = c.resolveAlias(target, stack, cache)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			expanded = []string{target}
-		}
-		for _, item := range expanded {
-			if _, dup := seen[item]; !dup {
-				seen[item] = struct{}{}
-				result = append(result, item)
-			}
-		}
-	}
-	cache[name] = result
-	return result, nil
-}
-
-func (c *Config) expandAliases() error {
-	if len(c.Aliases) == 0 {
+func (s *StringList) UnmarshalYAML(unmarshal func(interface{}) error) error {
+	var single string
+	if err := unmarshal(&single); err == nil {
+		*s = StringList{single}
 		return nil
 	}
-
-	resolved := make(map[string][]string, len(c.Aliases))
-	for _, name := range slices.Sorted(maps.Keys(c.Aliases)) {
-		if _, err := c.resolveAlias(name, nil, resolved); err != nil {
-			return err
-		}
+	var list []string
+	if err := unmarshal(&list); err != nil {
+		return err
 	}
-	c.Aliases = resolved
-
-	for k, entries := range c.WhiteList {
-		newV := make([]string, 0, len(entries.To))
-		for _, entry := range entries.To {
-			if aliases, ok := c.Aliases[entry]; ok {
-				newV = append(newV, aliases...)
-			} else {
-				newV = append(newV, entry)
-			}
-		}
-		c.WhiteList[k] = WhiteListEntries{
-			To:     newV,
-			Reason: entries.Reason,
-		}
-	}
-
-	for k, entries := range c.BlackList {
-		newV := make([]BlackListEntry, 0, len(entries))
-		for _, entry := range entries {
-			if aliases, ok := c.Aliases[entry.To]; ok {
-				for _, alias := range aliases {
-					newV = append(newV, BlackListEntry{
-						To:     alias,
-						Reason: entry.Reason,
-					})
-				}
-			} else {
-				newV = append(newV, entry)
-			}
-		}
-		c.BlackList[k] = newV
-	}
-
+	*s = list
 	return nil
 }
 
-func (c *Config) ValidatePatterns() error {
-	for _, name := range slices.Sorted(maps.Keys(c.Aliases)) {
-		for _, pattern := range c.Aliases[name] {
-			if !utils.ValidateGlobstar(pattern) {
-				return fmt.Errorf("alias '%s' pattern '%s' is not correctly formatted", name, pattern)
-			}
-		}
-	}
-
-	for _, k := range slices.Sorted(maps.Keys(c.WhiteList)) {
-		if _, isAlias := c.Aliases[k]; !isAlias && !utils.ValidateGlobstar(k) {
-			return fmt.Errorf("allow key pattern '%s' is not correctly formatted", k)
-		}
-		for _, dest := range c.WhiteList[k].To {
-			if !utils.ValidateGlobstar(dest) {
-				return fmt.Errorf("allow pattern '%s' for '%s' is not correctly formatted", dest, k)
-			}
-		}
-	}
-
-	for _, k := range slices.Sorted(maps.Keys(c.BlackList)) {
-		if _, isAlias := c.Aliases[k]; !isAlias && !utils.ValidateGlobstar(k) {
-			return fmt.Errorf("deny key pattern '%s' is not correctly formatted", k)
-		}
-		for _, entry := range c.BlackList[k] {
-			if entry.To == "" {
-				return fmt.Errorf("deny rule for '%s' has an empty 'to' pattern", k)
-			}
-			if !utils.ValidateGlobstar(entry.To) {
-				return fmt.Errorf("deny pattern '%s' for '%s' is not correctly formatted", entry.To, k)
-			}
-		}
-	}
-
-	return nil
-}
-
-type BlackListEntry struct {
+type WarnDep struct {
 	To     string `yaml:"to"`
 	Reason string `yaml:"reason"`
 }
 
-func (v *BlackListEntry) UnmarshalYAML(unmarshal func(interface{}) error) error {
+func (d *WarnDep) UnmarshalYAML(unmarshal func(interface{}) error) error {
 	var str string
 	if err := unmarshal(&str); err == nil {
-		v.To = str
+		d.To = str
 		return nil
 	}
 	temp := struct {
 		To     string `yaml:"to"`
 		Reason string `yaml:"reason"`
 	}{}
-
-	err := unmarshal(&temp)
-	if err != nil {
+	if err := unmarshal(&temp); err != nil {
 		return err
 	}
-	v.To = temp.To
-	v.Reason = temp.Reason
+	d.To = temp.To
+	d.Reason = temp.Reason
 	return nil
 }
 
-type WhiteListEntries struct {
-	To     []string `yaml:"to"`
-	Reason string   `yaml:"reason"`
+type Component struct {
+	Description  string     `yaml:"description"`
+	In           StringList `yaml:"in"`
+	Common       bool       `yaml:"common"`
+	MayDependOn  []string   `yaml:"mayDependOn"`
+	WarnDependOn []WarnDep  `yaml:"warnDependOn"`
 }
 
-func (v *WhiteListEntries) UnmarshalYAML(unmarshal func(interface{}) error) error {
-	var strList []string
-	if err := unmarshal(&strList); err == nil {
-		v.To = strList
-		return nil
+func (comp Component) matches(relPath string) (bool, error) {
+	return utils.GlobstarMatchOrdered(comp.In, relPath)
+}
+
+func (comp Component) findWarnDep(target string) (WarnDep, bool) {
+	for _, dep := range comp.WarnDependOn {
+		if dep.To == target {
+			return dep, true
+		}
+	}
+	return WarnDep{}, false
+}
+
+func (c *Config) ValidatePatterns() error {
+	for _, name := range slices.Sorted(maps.Keys(c.Components)) {
+		if err := c.validateComponent(name, c.Components[name]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Config) validateComponent(name string, comp Component) error {
+	if len(comp.In) == 0 {
+		return fmt.Errorf("component '%s' must define at least one 'in' pattern", name)
+	}
+	if comp.MayDependOn == nil {
+		return fmt.Errorf("component '%s' must define 'mayDependOn' (use [] for leaf components)", name)
+	}
+	for _, p := range comp.In {
+		if !utils.ValidateOrderedGlobstar(p) {
+			return fmt.Errorf("component '%s' pattern '%s' is not correctly formatted", name, p)
+		}
 	}
 
-	temp := struct {
-		To     []string `yaml:"to"`
-		Reason string   `yaml:"reason"`
-	}{}
-	err := unmarshal(&temp)
-	if err != nil {
-		return err
+	seenMay := make(map[string]struct{}, len(comp.MayDependOn))
+	for _, target := range comp.MayDependOn {
+		if target == "" {
+			return fmt.Errorf("component '%s' has an empty entry in mayDependOn", name)
+		}
+		if _, exists := c.Components[target]; !exists {
+			return fmt.Errorf("component '%s' references unknown component '%s' in mayDependOn", name, target)
+		}
+		if _, dup := seenMay[target]; dup {
+			return fmt.Errorf("component '%s' lists '%s' more than once in mayDependOn", name, target)
+		}
+		seenMay[target] = struct{}{}
 	}
-	v.To = temp.To
-	v.Reason = temp.Reason
+
+	seenWarn := make(map[string]struct{}, len(comp.WarnDependOn))
+	for _, dep := range comp.WarnDependOn {
+		if dep.To == "" {
+			return fmt.Errorf("component '%s' has a warnDependOn entry with an empty 'to' field", name)
+		}
+		if _, exists := c.Components[dep.To]; !exists {
+			return fmt.Errorf("component '%s' references unknown component '%s' in warnDependOn", name, dep.To)
+		}
+		if _, dup := seenWarn[dep.To]; dup {
+			return fmt.Errorf("component '%s' lists '%s' more than once in warnDependOn", name, dep.To)
+		}
+		if _, inMay := seenMay[dep.To]; inMay {
+			return fmt.Errorf("component '%s' cannot list '%s' in both mayDependOn and warnDependOn", name, dep.To)
+		}
+		seenWarn[dep.To] = struct{}{}
+	}
 	return nil
 }

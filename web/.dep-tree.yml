@@ -1,0 +1,25 @@
+check:
+  entrypoints:
+    - src/main.tsx
+
+  components:
+    app:
+      description: Top-level React app shell
+      in: [src/main.tsx, src/App.tsx]
+      mayDependOn: [ui, graph]
+
+    ui:
+      description: Explorer sidebar, inspector, toolbar, and settings panels
+      in: [src/Explorer/**, src/components/**]
+      mayDependOn: [graph]
+
+    graph:
+      description: Client-side graph model, file tree, layout helpers, and colors
+      in: src/*.ts
+      mayDependOn: []
+
+    utils:
+      description: Pure frontend utility helpers
+      in: src/@utils/**
+      common: true
+      mayDependOn: []

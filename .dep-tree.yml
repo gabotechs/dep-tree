@@ -1,0 +1,109 @@
+check:
+  entrypoints:
+    - main.go
+
+  # Go allows intra-package file cycles (e.g. cmd/root.go <-> cmd/check.go).
+  allowCircularDependencies: true
+
+  components:
+    cli:
+      description: Binary entrypoint, Cobra commands, flags, and language inference
+      in: [main.go, cmd/**]
+      mayDependOn:
+        - config
+        - check
+        - explain
+        - entropy
+        - tree
+        - tui
+        - js
+        - python
+        - rust
+        - go
+        - dummy
+        - language
+        - graph
+
+    config:
+      description: YAML config loading and top-level settings
+      in: internal/config/**
+      mayDependOn: [check, go, js, python, rust]
+
+    check:
+      description: Dependency rule checker
+      in: internal/check/**
+      mayDependOn: [graph]
+
+    explain:
+      description: Pairwise dependency inspector
+      in: internal/explain/**
+      mayDependOn: [graph]
+
+    entropy:
+      description: 3D HTML graph builder and browser launcher
+      in: internal/entropy/**
+      mayDependOn: [graph, language]
+
+    tree:
+      description: Dependency tree layout and JSON serializer
+      in: internal/tree/**
+      mayDependOn: [board, graph]
+
+    tui:
+      description: Interactive terminal UI
+      in: internal/tui/**
+      mayDependOn: [ecs, graph, tree]
+      warnDependOn:
+        - to: board
+          reason: Prefer going through tree instead of importing board/graphics directly
+
+    board:
+      description: ASCII box/connector drawing primitives
+      in: internal/board/**
+      mayDependOn: []
+
+    ecs:
+      description: Minimal entity-component-system engine
+      in: internal/ecs/**
+      mayDependOn: []
+
+    js:
+      description: JavaScript/TypeScript language backend
+      in: internal/js/**
+      mayDependOn: [language]
+
+    python:
+      description: Python language backend
+      in: internal/python/**
+      mayDependOn: [language]
+
+    rust:
+      description: Rust language backend
+      in: internal/rust/**
+      mayDependOn: [language]
+
+    go:
+      description: Go language backend
+      in: internal/go/**
+      mayDependOn: [language]
+
+    dummy:
+      description: Example language backend for documentation and tests
+      in: internal/dummy/**
+      mayDependOn: [language]
+
+    language:
+      description: Shared Language interface and generic AST/import parser
+      in: internal/language/**
+      mayDependOn: [graph]
+
+    graph:
+      description: Core directed dependency graph and cycle detection
+      in: internal/graph/**
+      mayDependOn: []
+
+    utils:
+      description: Low-level generic helpers
+      in: internal/utils/**
+      common: true
+      mayDependOn: []

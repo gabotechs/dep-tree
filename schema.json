@@ -34,90 +34,79 @@
           "type": "boolean",
           "description": "Whether circular dependencies are allowed in the project."
         },
-        "allow": {
+        "components": {
           "type": "object",
           "patternProperties": {
             ".*": {
-              "oneOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
+              "type": "object",
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "description": "Human-readable description of what this component owns."
                 },
-                {
-                  "type": "object",
-                  "properties": {
-                    "to": {
+                "in": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
                       "type": "array",
                       "items": {
                         "type": "string"
-                      },
-                      "description": "A list of file patterns that the parent is allowed to depend on."
-                    },
-                    "reason": {
-                      "type": "string",
-                      "description": "The reason for this restriction to exist."
+                      }
                     }
-                  },
-                  "required": ["to"],
-                  "additionalProperties": false
-                }
-              ]
-            }
-          },
-          "additionalProperties": false,
-          "description": "Defines allowed dependencies for files matching specific patterns, optionally with reasons."
-        },
-        "deny": {
-          "type": "object",
-          "patternProperties": {
-            ".*": {
-              "type": "array",
-              "items": {
-                "oneOf": [
-                  {
+                  ],
+                  "description": "Ordered glob pattern(s) matching files in this component. Prefix with '!' to exclude earlier matches (like .gitignore)."
+                },
+                "common": {
+                  "type": "boolean",
+                  "description": "When true, any other component may implicitly depend on this component."
+                },
+                "mayDependOn": {
+                  "type": "array",
+                  "items": {
                     "type": "string"
                   },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "to": {
-                        "type": "string",
-                        "description": "The file pattern to which the parent should never depend on."
+                  "description": "Components this component may depend on (use [] for leaf components)."
+                },
+                "warnDependOn": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "string"
                       },
-                      "reason": {
-                        "type": "string",
-                        "description": "The reason for this restriction to exist."
+                      {
+                        "type": "object",
+                        "properties": {
+                          "to": {
+                            "type": "string",
+                            "description": "Name of the target component."
+                          },
+                          "reason": {
+                            "type": "string",
+                            "description": "Explanation shown when warning on this dependency."
+                          }
+                        },
+                        "required": ["to"],
+                        "additionalProperties": false
                       }
-                    },
-                    "required": ["to"],
-                    "additionalProperties": false
-                  }
-                ]
-              }
+                    ]
+                  },
+                  "description": "Legacy or discouraged component dependencies that emit non-failing warnings instead of errors."
+                }
+              },
+              "required": ["in", "mayDependOn"],
+              "additionalProperties": false
             }
           },
           "additionalProperties": false,
-          "description": "Defines forbidden dependencies for files matching specific patterns, optionally with reasons."
-        },
-        "aliases": {
-          "type": "object",
-          "patternProperties": {
-            ".*": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "additionalProperties": false,
-          "description": "Defines aliases for groups of files that are commonly depended upon, such as helpers or utilities."
+          "description": "Architectural components and their allowed dependencies."
         }
       },
       "required": [],
       "additionalProperties": false,
-      "description": "Configuration for dependency checks, including allowed and forbidden dependencies, entrypoints, and aliases."
+      "description": "Configuration for dependency checks, including entrypoints, circular dependency rules, and architectural components."
     },
     "js": {
       "type": "object",
