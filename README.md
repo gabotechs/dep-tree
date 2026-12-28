@@ -122,9 +122,8 @@ Beyond `dep-tree check`, `dep-tree` includes tools to audit coupling and visuali
 - **`dep-tree tree <entrypoint>`**: navigate dependencies in an interactive terminal UI, or export `--json`.
 - **`dep-tree entropy <entrypoint>`**: render your codebase as an interactive 3D force-directed graph in your browser, where decoupled modules separate into distinct clusters.
 
-<!-- TODO: replace with GitHub issue asset URL for demo.gif -->
 <p align="center">
-    <img width="720" src="TODO_DEMO_GIF_URL" alt="Interactive 3D entropy graph"/>
+    <img width="720" src="https://github.com/user-attachments/assets/a3cb7285-84b8-4ab3-9b1b-c557993608c1" alt="Interactive 3D entropy graph"/>
 </p>
 
 ### Explore interactive 3D graphs of well-known projects
