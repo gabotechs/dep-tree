@@ -70,6 +70,7 @@ $ dep-tree tree package/main.py --unwrap-exports`,
 	root.PersistentFlags().BoolVar(&cliCfg.UnwrapExports, "unwrap-exports", false, "trace re-exported symbols to the file where they are declared. (default false)")
 	root.PersistentFlags().BoolVar(&cliCfg.Js.TsConfigPaths, "js-tsconfig-paths", true, "follow the tsconfig.json paths while resolving imports.")
 	root.PersistentFlags().BoolVar(&cliCfg.Js.Workspaces, "js-workspaces", true, "take the workspaces attribute in the root package.json into account for resolving paths.")
+	root.PersistentFlags().BoolVar(&cliCfg.Js.ExcludeDynamicImports, "js-exclude-dynamic-imports", false, "exclude dynamic import() calls from JavaScript and TypeScript dependencies.")
 	root.PersistentFlags().BoolVar(&cliCfg.Python.ExcludeConditionalImports, "python-exclude-conditional-imports", false, "exclude imports wrapped inside if or try statements. (default false)")
 	root.PersistentFlags().StringArrayVar(&cliCfg.Files, "files", nil, "Ordered glob patterns filtering which files are included. Prefix with '!' to exclude earlier matches (like .gitignore). May be provided multiple times.")
 
@@ -90,6 +91,7 @@ $ dep-tree tree package/main.py --unwrap-exports`,
 			{"unwrap-exports", &cliCfg.UnwrapExports, &fileCfg.UnwrapExports},
 			{"js-tsconfig-paths", &cliCfg.Js.TsConfigPaths, &fileCfg.Js.TsConfigPaths},
 			{"js-workspaces", &cliCfg.Js.Workspaces, &fileCfg.Js.Workspaces},
+			{"js-exclude-dynamic-imports", &cliCfg.Js.ExcludeDynamicImports, &fileCfg.Js.ExcludeDynamicImports},
 			{"python-exclude-conditional-imports", &cliCfg.Python.ExcludeConditionalImports, &fileCfg.Python.ExcludeConditionalImports},
 		} {
 			if root.PersistentFlags().Changed(a.name) {

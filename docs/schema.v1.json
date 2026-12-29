@@ -130,6 +130,10 @@
         "tsConfigPaths": {
           "type": "boolean",
           "description": "Whether to follow TypeScript tsconfig.json paths for module resolution."
+        },
+        "excludeDynamicImports": {
+          "type": "boolean",
+          "description": "Whether to skip dynamic import() calls when resolving JavaScript and TypeScript dependencies."
         }
       },
       "additionalProperties": false,

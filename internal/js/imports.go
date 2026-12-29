@@ -37,6 +37,9 @@ func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResul
 				entry.All = true
 			}
 		case stmt.DynamicImport != nil:
+			if l.Cfg != nil && l.Cfg.ExcludeDynamicImports {
+				continue
+			}
 			importPath = stmt.DynamicImport.Path
 			entry.All = true
 		case stmt.Require != nil:

@@ -62,3 +62,27 @@ func TestParser_parseImports(t *testing.T) {
 		})
 	}
 }
+
+func TestExcludeDynamicImportsBeforeResolution(t *testing.T) {
+	root := t.TempDir()
+	main := filepath.Join(root, "main.js")
+	const content = `
+		import("./missing", { with: { type: "json" } })
+		import("./shared")
+		import { value } from "./shared"
+		require("./missing-static")
+	`
+	shared := filepath.Join(root, "shared.js")
+	require.NoError(t, os.WriteFile(main, []byte(content), 0o600))
+	require.NoError(t, os.WriteFile(shared, []byte("export const value = 1"), 0o600))
+
+	lang, err := MakeJsLanguage(&Config{ExcludeDynamicImports: true})
+	require.NoError(t, err)
+	parsed, err := lang.ParseFile(main)
+	require.NoError(t, err)
+	result, err := lang.ParseImports(parsed)
+	require.NoError(t, err)
+	require.Equal(t, []language.ImportEntry{{Symbols: []string{"value"}, AbsPath: shared}}, result.Imports)
+	require.Len(t, result.Errors, 1)
+	require.ErrorContains(t, result.Errors[0], "./missing-static")
+}

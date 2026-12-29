@@ -111,4 +111,5 @@ All commands (`check`, `explain`, `entropy`, `tree`) accept these persistent fla
 | `--unwrap-exports` | `false` | Trace re-exported symbols directly to the file where they are declared. |
 | `--js-tsconfig-paths` | `true` | Follow `tsconfig.json` `paths` when resolving JS/TS imports. |
 | `--js-workspaces` | `true` | Take `package.json` `workspaces` into account when resolving JS/TS imports. |
+| `--js-exclude-dynamic-imports` | `false` | Skip JS/TS `import()` calls while keeping static imports and `require()` calls. |
 | `--python-exclude-conditional-imports` | `false` | Exclude Python imports wrapped inside `if` or `try` blocks. |

@@ -635,3 +635,46 @@ func TestFilesFilterCLI(t *testing.T) {
 		require.NotContains(t, out, "src/gen/drop.py")
 	})
 }
+
+func TestJsExcludeDynamicImports(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	for name, content := range map[string]string{
+		"package.json": `{"name": "demo"}`,
+		"main.ts":      `import "./startup"; const load = () => import("./lazy"); require("./eager");`,
+		"startup.ts":   "",
+		"eager.ts":     "",
+		"lazy.ts":      `import "./leaf";`,
+		"leaf.ts":      "",
+		"static.yml":   "js:\n  excludeDynamicImports: true\n",
+	} {
+		require.NoError(t, os.WriteFile(name, []byte(content), 0o600))
+	}
+
+	for _, tt := range []struct {
+		name    string
+		args    []string
+		exclude bool
+	}{
+		{name: "follow dynamic imports by default"},
+		{name: "exclude by flag", args: []string{"--js-exclude-dynamic-imports"}, exclude: true},
+		{name: "exclude by config", args: []string{"--config", "static.yml"}, exclude: true},
+		{name: "explicit false overrides config", args: []string{"--config", "static.yml", "--js-exclude-dynamic-imports=false"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := NewRoot(append([]string{"tree", "main.ts", "--json"}, tt.args...))
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			require.NoError(t, cmd.Execute())
+			var result struct {
+				Tree map[string]any `json:"tree"`
+			}
+			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			want := map[string]any{"startup.ts": nil, "eager.ts": nil}
+			if !tt.exclude {
+				want["lazy.ts"] = map[string]any{"leaf.ts": nil}
+			}
+			require.Equal(t, want, result.Tree["main.ts"])
+		})
+	}
+}

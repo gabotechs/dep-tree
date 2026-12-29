@@ -98,6 +98,9 @@ js:
   # enable this, but for some monorepo setups, it might be better to leave this off
   # if you want to analyze only one package.
   tsConfigPaths: true
+  # Skip import() calls to inspect the initial dependency graph without lazy
+  # chunks. Static imports and require() calls are still followed.
+  excludeDynamicImports: false
 
 # Python specific settings.
 python:
