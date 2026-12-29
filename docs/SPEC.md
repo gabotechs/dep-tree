@@ -62,6 +62,7 @@ When introducing `dep-tree` to an existing codebase:
 | `check.allowCircularDependencies` | `false` | Allow circular dependencies. In Go, intra-package file cycles are idiomatic, so Go configs typically set this to `true` while strictly enforcing component boundaries. |
 | `js.workspaces` | `true` | Resolve imports across `package.json` workspaces. |
 | `js.tsConfigPaths` | `true` | Follow `tsconfig.json` `paths` aliases. |
+| `js.excludeDynamicImports` | `false` | Skip dynamic `import()` calls before resolving their paths. Files also imported statically or via `require()` remain reachable. |
 | `python.pythonPath` | `[]` | Additional import search directories, resolved relative to the config directory. |
 | `python.excludeConditionalImports` | `false` | Ignore Python imports wrapped inside `if` or `try` blocks. |
 | `rust` / `golang` | `{}` | Reserved language sections (no language-specific options currently). |
@@ -123,6 +124,7 @@ check:
 js:
   workspaces: true
   tsConfigPaths: true
+  excludeDynamicImports: false
 
 python:
   pythonPath: []

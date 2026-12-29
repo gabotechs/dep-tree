@@ -129,6 +129,7 @@ check:
 js:
   workspaces: true
   tsConfigPaths: true
+  excludeDynamicImports: false
 python:
   pythonPath: []                      # dirs resolved relative to config dir
   excludeConditionalImports: false
@@ -157,4 +158,4 @@ When asked to bootstrap `.dep-tree.yml` for a repository or evolve an existing o
 - `-c, --config <path>`: explicit config file path.
 - `--files <pattern>` (repeatable): ordered `.gitignore`-style glob filter appended after config `files`.
 - `--unwrap-exports`: trace barrel/proxy re-exports to the file declaring the symbol.
-- `--js-tsconfig-paths`, `--js-workspaces`, `--python-exclude-conditional-imports`: override language booleans from the config file.
+- `--js-tsconfig-paths`, `--js-workspaces`, `--js-exclude-dynamic-imports`, `--python-exclude-conditional-imports`: override language booleans from the config file.
