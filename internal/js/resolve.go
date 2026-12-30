@@ -24,7 +24,7 @@ func (l *Language) ResolvePath(unresolved string, dir string) (string, error) {
 
 	// 1. If import is relative (".", "./...", "..", "../...").
 	if unresolved == "." || unresolved == ".." || strings.HasPrefix(unresolved, "./") || strings.HasPrefix(unresolved, "../") {
-		absPath = getFileAbsPath(filepath.Join(dir, unresolved))
+		absPath = resolveJoined(unresolved, filepath.Join(dir, unresolved))
 		if absPath == "" {
 			return "", fmt.Errorf("could not perform relative import for '%s' because the file or dir was not found", unresolved)
 		}
@@ -47,7 +47,7 @@ func (l *Language) ResolvePath(unresolved string, dir string) (string, error) {
 		}
 		for _, candidate := range candidates {
 			if strings.HasPrefix(candidate, "./") || candidate == "." {
-				if resolved := getFileAbsPath(filepath.Join(pkgJson.absPath, candidate)); resolved != "" {
+				if resolved := resolveJoined(candidate, filepath.Join(pkgJson.absPath, candidate)); resolved != "" {
 					return resolved, nil
 				}
 			} else if l.Cfg == nil || l.Cfg.Workspaces {
@@ -87,7 +87,7 @@ func (l *Language) ResolvePath(unresolved string, dir string) (string, error) {
 
 	// 4.1 Resolve from baseUrl (when explicitly configured).
 	if resolved := tsConfig.ResolveFromBaseUrl(unresolved); resolved != "" {
-		absPath = getFileAbsPath(resolved)
+		absPath = resolveJoined(unresolved, resolved)
 		if absPath != "" {
 			return absPath, nil
 		}
@@ -98,7 +98,7 @@ func (l *Language) ResolvePath(unresolved string, dir string) (string, error) {
 		candidates := tsConfig.ResolveFromPaths(unresolved)
 
 		for _, candidate := range candidates {
-			absPath = getFileAbsPath(candidate)
+			absPath = resolveJoined(unresolved, candidate)
 			if absPath != "" {
 				break
 			}
@@ -156,22 +156,43 @@ func retrieveWithExt(absPath string) string {
 	return ""
 }
 
+// resolveJoined resolves an import path that was already joined to the folder it is relative to.
+// The import path itself is still needed, because `./foo/`, `.` and `..` can only be a folder and
+// joining drops the trailing slash and the dots.
+func resolveJoined(importPath string, joined string) string {
+	switch importPath[strings.LastIndex(importPath, "/")+1:] {
+	case "", ".", "..":
+		return getDirAbsPath(joined)
+	default:
+		return getFileAbsPath(joined)
+	}
+}
+
+// getFileAbsPath looks for a file first and only then for a folder, like Node and TypeScript do:
+// with both `foo.ts` and `foo/` next to each other, `./foo` is `foo.ts`.
 func getFileAbsPath(id string) string {
 	absPath, err := filepath.Abs(id)
-	switch {
-	case err != nil:
+	if err != nil {
 		return ""
-	case utils.DirExists(absPath):
-		if pckJson, err := readPackageJson(absPath); err == nil {
-			if exported := pckJson.resolveExportFile("."); exported != "" {
-				return exported
-			}
-			return pckJson.fallbackEntry()
-		}
-		return retrieveWithExt(filepath.Join(absPath, "index"))
-	default:
-		return retrieveWithExt(absPath)
 	}
+	if file := retrieveWithExt(absPath); file != "" {
+		return file
+	}
+	return getDirAbsPath(absPath)
+}
+
+func getDirAbsPath(id string) string {
+	absPath, err := filepath.Abs(id)
+	if err != nil || !utils.DirExists(absPath) {
+		return ""
+	}
+	if pckJson, err := readPackageJson(absPath); err == nil {
+		if exported := pckJson.resolveExportFile("."); exported != "" {
+			return exported
+		}
+		return pckJson.fallbackEntry()
+	}
+	return retrieveWithExt(filepath.Join(absPath, "index"))
 }
 
 var findClosestTsConfigDir = utils.MakeCachedFindClosestDirWithRootFile([]string{

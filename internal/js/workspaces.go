@@ -176,7 +176,7 @@ func (w *Workspaces) ResolveFromWorkspaces(unresolved string) (string, error) {
 		return exported, nil
 	}
 	fullPath = filepath.Join(pkgJson.absPath, rest)
-	result := getFileAbsPath(fullPath)
+	result := resolveJoined(rest, fullPath)
 	if result == "" {
 		return "", fmt.Errorf("path '%s' matched workspace '%s', but no file '%s' does not exist", unresolved, firstSlice, fullPath)
 	}
