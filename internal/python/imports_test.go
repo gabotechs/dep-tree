@@ -249,3 +249,38 @@ from stubs import api
 		}, res.Imports)
 	})
 }
+
+func TestPythonSearchDirsFromMapsAreOrderedByKey(t *testing.T) {
+	root := t.TempDir()
+	writePyFiles(t, root, map[string]string{
+		"pyproject.toml": `[tool.setuptools.package-dir]
+zeta = "lib/zeta"
+alpha = "lib/alpha"
+mid = "lib/mid"
+
+[tool.uv.sources]
+zz = { path = "vendor/zz" }
+aa = { path = "vendor/aa" }
+mm = { path = "vendor/mm" }
+`,
+		"lib/zeta/common.py":  "",
+		"lib/alpha/common.py": "",
+		"lib/mid/common.py":   "",
+		"vendor/zz/shared.py": "",
+		"vendor/aa/shared.py": "",
+		"vendor/mm/shared.py": "",
+	})
+
+	expected := []string{
+		filepath.Join(root, "lib", "alpha"),
+		filepath.Join(root, "lib", "mid"),
+		filepath.Join(root, "lib", "zeta"),
+		filepath.Join(root, "vendor", "aa"),
+		filepath.Join(root, "vendor", "mm"),
+		filepath.Join(root, "vendor", "zz"),
+	}
+	// Map iteration order is random, so read the file several times.
+	for range 20 {
+		require.Equal(t, expected, _readPyProject(root).searchDirs)
+	}
+}
