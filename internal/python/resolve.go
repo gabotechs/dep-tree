@@ -151,10 +151,9 @@ var findClosestDirWithRootFile = utils.MakeCachedFindClosestDirWithRootFile([]st
 // ResolveAbsolute never fails; if nothing is found it returns nil (assumed third-party/stdlib).
 func (l *Language) ResolveAbsolute(slices []string, currDir string) *ResolveResult {
 	ds := newDirSet()
-	// Python looks in the folder of the importing file only if that file is run as a script.
-	// This is unusual for a file inside a package, so there it is the last place to search.
-	inPackage := findInitFile(currDir) != ""
-	if !inPackage {
+	// Python looks in the folder of the importing file only if that file is run as a script,
+	// which is unusual for a file inside a package.
+	if findInitFile(currDir) == "" {
 		ds.add(currDir)
 	}
 	if dirWithRootFile := findClosestDirWithRootFile(currDir); dirWithRootFile != nil {
@@ -175,10 +174,6 @@ func (l *Language) ResolveAbsolute(slices []string, currDir string) *ResolveResu
 		for _, p := range l.cfg.PythonPath {
 			ds.add(p)
 		}
-	}
-	// `import json` in a package that has its own json.py still means the standard library.
-	if inPackage && len(slices) > 0 && !stdlibModules[slices[0]] {
-		ds.add(currDir)
 	}
 
 	for _, searchPath := range ds.dirs {

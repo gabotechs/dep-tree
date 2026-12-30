@@ -77,13 +77,13 @@ func TestResolveAbsolute(t *testing.T) {
 			},
 		},
 		{
-			Name:       "Module of the standard library with the same name as a file in the package",
+			Name:       "Library with the same name as a file in the package",
 			Entrypoint: "pkg/main.py",
 			Slices:     []string{"json"},
 			Expected:   nil,
 		},
 		{
-			Name:       "Module at top level with the same name as a file in the package",
+			Name:       "Top level module with the same name as a file in the package",
 			Entrypoint: "pkg/main.py",
 			Slices:     []string{"shared"},
 			PythonPath: []string{absPath},
@@ -92,16 +92,7 @@ func TestResolveAbsolute(t *testing.T) {
 			},
 		},
 		{
-			Name:       "File next to a script inside a package",
-			Entrypoint: "pkg/main.py",
-			Slices:     []string{"helpers"},
-			PythonPath: []string{absPath},
-			Expected: &ResolveResult{
-				File: &FileResult{Path: filepath.Join(absPath, "pkg", "helpers.py")},
-			},
-		},
-		{
-			Name:       "File next to a script outside of a package",
+			Name:       "File next to a script",
 			Entrypoint: "scripts/main.py",
 			Slices:     []string{"json"},
 			PythonPath: []string{absPath},
