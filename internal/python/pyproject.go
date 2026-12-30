@@ -1,7 +1,9 @@
 package python
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 
 	"github.com/BurntSushi/toml"
 	"github.com/gabotechs/dep-tree/internal/utils"
@@ -115,8 +117,10 @@ func collectUVSourcePaths(rootDir string, sources map[string]any, ds *dirSet) {
 			ds.addWithSrc(p)
 		}
 	}
-	for _, raw := range sources {
-		switch v := raw.(type) {
+	// Go randomizes map iteration order. Go through the keys in sorted order so that
+	// the search dirs, and the file an import resolves to, are the same on every run.
+	for _, name := range slices.Sorted(maps.Keys(sources)) {
+		switch v := sources[name].(type) {
 		case map[string]any:
 			addFromMap(v)
 		case []map[string]any:
@@ -158,8 +162,8 @@ func collectSourceDirs(absRoot string, raw *rawPyProject, ds *dirSet) {
 	for _, dir := range raw.Tool.Setuptools.Packages.Find.Where {
 		ds.addRel(absRoot, dir)
 	}
-	for _, dir := range raw.Tool.Setuptools.PackageDir {
-		ds.addRel(absRoot, dir)
+	for _, pkg := range slices.Sorted(maps.Keys(raw.Tool.Setuptools.PackageDir)) {
+		ds.addRel(absRoot, raw.Tool.Setuptools.PackageDir[pkg])
 	}
 	for _, pkg := range raw.Tool.Poetry.Packages {
 		ds.addRel(absRoot, pkg.From)
