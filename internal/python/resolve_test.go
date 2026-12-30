@@ -76,6 +76,30 @@ func TestResolveAbsolute(t *testing.T) {
 				},
 			},
 		},
+		{
+			Name:       "Library with the same name as a file in the package",
+			Entrypoint: "pkg/main.py",
+			Slices:     []string{"json"},
+			Expected:   nil,
+		},
+		{
+			Name:       "Top level module with the same name as a file in the package",
+			Entrypoint: "pkg/main.py",
+			Slices:     []string{"shared"},
+			PythonPath: []string{absPath},
+			Expected: &ResolveResult{
+				File: &FileResult{Path: filepath.Join(absPath, "shared.py")},
+			},
+		},
+		{
+			Name:       "File next to a script",
+			Entrypoint: "scripts/main.py",
+			Slices:     []string{"json"},
+			PythonPath: []string{absPath},
+			Expected: &ResolveResult{
+				File: &FileResult{Path: filepath.Join(absPath, "scripts", "json.py")},
+			},
+		},
 	}
 
 	for _, tt := range tests {

@@ -151,7 +151,11 @@ var findClosestDirWithRootFile = utils.MakeCachedFindClosestDirWithRootFile([]st
 // ResolveAbsolute never fails; if nothing is found it returns nil (assumed third-party/stdlib).
 func (l *Language) ResolveAbsolute(slices []string, currDir string) *ResolveResult {
 	ds := newDirSet()
-	ds.add(currDir)
+	// Python looks in the folder of the importing file only if that file is run as a script,
+	// which is unusual for a file inside a package.
+	if findInitFile(currDir) == "" {
+		ds.add(currDir)
+	}
 	if dirWithRootFile := findClosestDirWithRootFile(currDir); dirWithRootFile != nil {
 		ds.add(dirWithRootFile.AbsDir)
 		if info := readPyProject(dirWithRootFile.AbsDir); info != nil {
