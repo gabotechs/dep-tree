@@ -185,7 +185,7 @@ func (p *packageJson) resolveExport(subpath string) []string {
 func (p *packageJson) resolveExportFile(subpath string) string {
 	for _, candidate := range p.resolveExport(subpath) {
 		if !filepath.IsAbs(candidate) {
-			if resolved := getFileAbsPath(filepath.Join(p.absPath, candidate)); resolved != "" {
+			if resolved := resolveJoined(candidate, filepath.Join(p.absPath, candidate)); resolved != "" {
 				return resolved
 			}
 		}
@@ -211,7 +211,7 @@ func (p *packageJson) index() string {
 	}
 	// Try `src/index.*` before `module`/`main` so unbuilt monorepo packages
 	// whose `main`/`exports` point to `dist/` still resolve to source files.
-	if fullPath := getFileAbsPath(filepath.Join(p.absPath, "src")); fullPath != "" {
+	if fullPath := getDirAbsPath(filepath.Join(p.absPath, "src")); fullPath != "" {
 		return fullPath
 	}
 	return p.fallbackEntry()

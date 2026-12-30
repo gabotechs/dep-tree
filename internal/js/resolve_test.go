@@ -160,6 +160,57 @@ func TestParser_ResolveModernExtensionsAndRelativeDot(t *testing.T) {
 	}
 }
 
+func TestParser_ResolveFileBeforeFolder(t *testing.T) {
+	root := t.TempDir()
+	writeTestFiles(t, root, map[string]string{
+		"package.json":                `{"name": "root", "workspaces": ["packages/*"]}`,
+		"tsconfig.json":               `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`,
+		"src.ts":                      "",
+		"src/index.ts":                "",
+		"src/labs.tsx":                "",
+		"src/labs/flags.tsx":          "",
+		"src/utils.ts":                "",
+		"src/utils/index.ts":          "",
+		"src/only/index.ts":           "",
+		"src/only/child.ts":           "",
+		"packages/ui/package.json":    `{"name": "ui"}`,
+		"packages/ui/src.ts":          "",
+		"packages/ui/src/index.ts":    "",
+		"packages/ui/button.ts":       "",
+		"packages/ui/button/style.ts": "",
+	})
+	srcDir := filepath.Join(root, "src")
+
+	tests := []struct {
+		Name       string
+		Unresolved string
+		Dir        string
+		Expected   string
+	}{
+		{Name: "folder without index", Unresolved: "./labs", Dir: srcDir, Expected: "src/labs.tsx"},
+		{Name: "folder with index", Unresolved: "./utils", Dir: srcDir, Expected: "src/utils.ts"},
+		{Name: "trailing slash is the folder", Unresolved: "./utils/", Dir: srcDir, Expected: "src/utils/index.ts"},
+		{Name: "no file with that name", Unresolved: "./only", Dir: srcDir, Expected: "src/only/index.ts"},
+		{Name: "single dot is the folder", Unresolved: ".", Dir: srcDir, Expected: "src/index.ts"},
+		{Name: "double dot is the folder", Unresolved: "..", Dir: filepath.Join(srcDir, "only"), Expected: "src/index.ts"},
+		{Name: "nested double dot is the folder", Unresolved: "../..", Dir: filepath.Join(srcDir, "only", "deep"), Expected: "src/index.ts"},
+		{Name: "tsconfig paths", Unresolved: "@/labs", Dir: srcDir, Expected: "src/labs.tsx"},
+		{Name: "tsconfig paths with trailing slash", Unresolved: "@/utils/", Dir: srcDir, Expected: "src/utils/index.ts"},
+		{Name: "workspace path", Unresolved: "ui/button", Dir: srcDir, Expected: "packages/ui/button.ts"},
+		{Name: "workspace index", Unresolved: "ui", Dir: srcDir, Expected: "packages/ui/src/index.ts"},
+	}
+
+	lang := &Language{}
+
+	for _, tt := range tests {
+		t.Run(tt.Name, func(t *testing.T) {
+			resolved, err := lang.ResolvePath(tt.Unresolved, tt.Dir)
+			require.NoError(t, err)
+			require.Equal(t, filepath.Join(root, tt.Expected), resolved)
+		})
+	}
+}
+
 func TestParser_ResolveSubpathImports(t *testing.T) {
 	root := t.TempDir()
 	writeTestFiles(t, root, map[string]string{
