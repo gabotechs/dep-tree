@@ -84,6 +84,15 @@ func TestExport(t *testing.T) {
 			},
 		},
 		{
+			Name: `export { type, type as kind, type as as alias, type type };`,
+			ExpectedList: []AliasedName{
+				{Original: "type"},
+				{Original: "type", Alias: "kind"},
+				{Original: "as", Alias: "alias"},
+				{Original: "type"},
+			},
+		},
+		{
 			Name: `export { name1, nameN };`,
 			ExpectedList: []AliasedName{
 				{Original: "name1"},
@@ -254,6 +263,15 @@ func TestExport(t *testing.T) {
 					},
 				},
 				From: "./types",
+			}},
+		},
+		{
+			Name: `export { type } from './type'`,
+			ExpectedProxy: []*ProxyExport{{
+				ExportDeconstruction: &ExportDeconstruction{
+					Names: []AliasedName{{Original: "type"}},
+				},
+				From: "./type",
 			}},
 		},
 		{

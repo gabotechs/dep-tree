@@ -125,6 +125,38 @@ func TestImport(t *testing.T) {
 			ExpectedStatic: []string{"somewhere"},
 		},
 		{
+			Name:           "import type from 'file'",
+			ExpectedStatic: []string{"file"},
+		},
+		{
+			Name:           "import source from 'file'",
+			ExpectedStatic: []string{"file"},
+		},
+		{
+			Name:           "import defer from 'file'",
+			ExpectedStatic: []string{"file"},
+		},
+		{
+			Name:           "import type from from 'file'",
+			ExpectedStatic: []string{"file"},
+		},
+		{
+			Name:           "import type, { One } from 'file'",
+			ExpectedStatic: []string{"file"},
+		},
+		{
+			Name:           "import { type } from 'file'",
+			ExpectedStatic: []string{"file"},
+		},
+		{
+			Name:           "import { One, type, Other } from 'file'",
+			ExpectedStatic: []string{"file"},
+		},
+		{
+			Name:           "import { type as One } from 'file'",
+			ExpectedStatic: []string{"file"},
+		},
+		{
 			Name:           "const importVariable = []\nimport 'variable'",
 			ExpectedStatic: []string{"variable"},
 		},

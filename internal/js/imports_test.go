@@ -86,3 +86,29 @@ func TestExcludeDynamicImportsBeforeResolution(t *testing.T) {
 	require.Len(t, result.Errors, 1)
 	require.ErrorContains(t, result.Errors[0], "./missing-static")
 }
+
+func TestImportsNamedLikeModifiers(t *testing.T) {
+	root := t.TempDir()
+	main := filepath.Join(root, "main.ts")
+	const content = `
+		import type from "./shared"
+		import type, { other } from "./shared"
+		import { type, type as kind, type as as alias, type type } from "./shared"
+	`
+	shared := filepath.Join(root, "shared.ts")
+	require.NoError(t, os.WriteFile(main, []byte(content), 0o600))
+	require.NoError(t, os.WriteFile(shared, nil, 0o600))
+
+	lang, err := MakeJsLanguage(nil)
+	require.NoError(t, err)
+	parsed, err := lang.ParseFile(main)
+	require.NoError(t, err)
+	result, err := lang.ParseImports(parsed)
+	require.NoError(t, err)
+	require.Empty(t, result.Errors)
+	require.Equal(t, []language.ImportEntry{
+		{Symbols: []string{"default"}, AbsPath: shared},
+		{Symbols: []string{"default", "other"}, AbsPath: shared},
+		{Symbols: []string{"type", "type", "as", "type"}, AbsPath: shared},
+	}, result.Imports)
+}
