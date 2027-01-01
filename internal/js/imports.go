@@ -30,7 +30,9 @@ func (l *Language) ParseImports(file *language.FileInfo) (*language.ImportsResul
 						entry.All = true
 					}
 					if selection.Deconstruction != nil {
-						entry.Symbols = append(entry.Symbols, selection.Deconstruction.Names...)
+						for _, name := range selection.Deconstruction.Names {
+							entry.Symbols = append(entry.Symbols, name.Original)
+						}
 					}
 				}
 			} else {

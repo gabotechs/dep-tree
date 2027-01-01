@@ -2,12 +2,13 @@
 package js_grammar
 
 type AliasedName struct {
-	Original string `@(Ident|String)`
+	// `type` can also be the name itself, as in `{ type }` or `{ type as kind }`.
+	Original string `("type" (?! "," | "}" | "as" (Ident|String) ("," | "}")))? @(Ident|String)`
 	Alias    string `("as" @(Ident|String))?`
 }
 
 type ExportDeconstruction struct {
-	Names []AliasedName `"{" ("type"? @@ ("," "type"? @@)* ","?)? "}"`
+	Names []AliasedName `"{" (@@ ("," @@)* ","?)? "}"`
 }
 
 type DeclarationExport struct {
